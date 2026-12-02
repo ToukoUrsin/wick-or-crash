@@ -145,7 +145,8 @@ tr:last-child td{border-bottom:0}
 
 @media (max-width:880px){
   .bench{grid-template-columns:1fr;gap:22px}
-  .picker{position:static}
+  .picker{position:static;order:2}
+  .plate{order:1}
   .list{max-height:300px}
   .how-grid{grid-template-columns:1fr;gap:24px}
   .flow{max-width:360px}

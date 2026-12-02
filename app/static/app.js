@@ -33,13 +33,13 @@ function story(m) {
 function renderNumbers(n) {
   const h = n.holdout, ai = h.ai, pl = h.plain, ds = h.deeper_stop, cmp = n.ai_vs_deeper_stop;
   $("#proof").innerHTML = "";
+  const nv = n.november;
   $("#proof").append(
-    "On ", el("b", { text: n.holdout_touches + " stop hits in 2026" }), " the model never saw in training, a plain stop sold the dip ",
-    el("b", { text: pl.shakeouts + " times" }), " and watched the price recover. This one did it ", el("b", { text: ai.shakeouts + " times" }),
-    ". The cost: in the " + n.holdout_crashes + " real crashes it sold " + pctAbs(-ai.crash_bps_vs_plain) + " lower than the plain stop, which is ",
-    el("b", { text: pctAbs(cmp.crash_bps_mean) + " better" }), " than the simplest fix, a stop set 1% deeper (" + ds.shakeouts + " dip sells). ",
-    n.november ? " It held up in November 2026, a month nobody looked at while building it: " + n.november.shakeouts.ai + " dip sells against the plain stop's " + n.november.shakeouts.plain + ", and " + pctAbs(n.november.ai_vs_deeper_crash_bps) + " better than the deeper stop in crashes. " : " ",
-    el("span", { class: "src", text: "Binance spot prices, 6 coins, Jan–Nov 2026. Details below." }));
+    "On ", el("b", { text: n.holdout_touches + " stop hits in 2026" }), " the model never trained on, a plain stop sold the dip and saw the price recover ",
+    el("b", { text: pl.shakeouts + " times" }), ". This one: ", el("b", { text: String(ai.shakeouts) }), ". The price of waiting: in the " + n.holdout_crashes + " crashes it sold " + pctAbs(-ai.crash_bps_vs_plain) + " lower than the plain stop, still ",
+    el("b", { text: pctAbs(cmp.crash_bps_mean) + " better" }), " than the simple fix, a stop 1% deeper. ",
+    nv ? "November 2026, checked last: " : "", nv ? el("b", { text: nv.shakeouts.ai + " dip sells vs " + nv.shakeouts.plain }) : "", nv ? ". " : "",
+    el("span", { class: "src", text: "Binance spot prices, 6 coins. Details below." }));
   $("#test-lede").textContent = "Every time one of six coins closed 2% under its highest price of the last hour, that is a stop hit. "
     + n.holdout_touches + " happened in Jan–Oct 2026. In " + n.holdout_crashes + " of them the price kept falling and broke the floor 2% lower within the hour: a crash. In the other " + n.holdout_wicks + " it did not: a wick.";
   const rows = [
@@ -67,7 +67,7 @@ function renderNumbers(n) {
     + "Each rule's setting was picked on 2025 data alone so it sells the dip about half as often as the plain stop; then all were run once on 2026. "
     + "The model learned from 2022–2024. AI vs deeper stop in crashes: " + pct(cmp.crash_bps_mean) + " (95% range " + pct(cmp.crash_bps_ci95[0]) + " to " + pct(cmp.crash_bps_ci95[1]) + "). "
     + "The volatility check sells the dip less often but loses more in crashes; no rule wins on both. The AI's results above are the exact integer math the contract runs.";
-  const nv = n.november, np_ = $("#test-nov");
+  const np_ = $("#test-nov");
   if (nv && np_) np_.textContent = "Clean check, November 2026 (not looked at until the end; same model and settings): " + nv.touches + " stop hits, " + nv.crashes + " crashes. Sold the dip: plain stop " + nv.shakeouts.plain + ", deeper stop " + nv.shakeouts.deeper_stop + ", Wick or Crash " + nv.shakeouts.ai
     + ". In crashes vs the plain stop: deeper stop " + pct(nv.crash_bps_vs_plain.deeper_stop) + ", Wick or Crash " + pct(nv.crash_bps_vs_plain.ai) + " (" + pct(nv.ai_vs_deeper_crash_bps) + " vs deeper stop, 95% range " + pct(nv.ai_vs_deeper_crash_bps_ci95[0]) + " to " + pct(nv.ai_vs_deeper_crash_bps_ci95[1]) + ").";
 }
@@ -95,7 +95,7 @@ function renderList(items, countEl, countText) {
       el("span", { class: "tag " + (m.crash ? "crash" : "wick"), text: m.crash ? "Crash" : "Wick" }),
       el("span", { class: "li-what", text: story(m) + " · " + pct(m.ai_vs_plain_bps) + " vs plain" }));
     if (S.cur && String(S.cur) === String(m.id)) b.setAttribute("aria-current", "true");
-    b.addEventListener("click", () => select(m.id, true));
+    b.addEventListener("click", () => { select(m.id, true); if (window.innerWidth <= 880) $("#plate").scrollIntoView({ behavior: "smooth", block: "start" }); });
     frag.append(el("li", {}, b));
   }
   ol.append(frag);
