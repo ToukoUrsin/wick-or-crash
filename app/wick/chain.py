@@ -1,7 +1,6 @@
 """Talks to Base Sepolia (Desk) and Reactive Lasna (WickOrCrash) over plain JSON-RPC."""
 import asyncio, os, time
 import httpx
-from eth_account import Account
 from eth_abi import encode, decode
 from eth_utils import keccak
 
@@ -37,9 +36,17 @@ class Rpc:
 class Chain:
     def __init__(self, desk, reactive, pk):
         self.desk = desk; self.reactive = reactive
-        self.acct = Account.from_key(pk) if pk else None
+        self._pk = pk; self._acct = None
         self.base = Rpc(BASE_RPC); self.lasna = Rpc(LASNA_RPC)
         self.nonce = None; self.lock = asyncio.Lock()
+
+    @property
+    def acct(self):
+        # eth_account takes ~1 s to import; load it on first use so cold starts stay fast
+        if self._acct is None and self._pk:
+            from eth_account import Account
+            self._acct = Account.from_key(self._pk)
+        return self._acct
 
     async def send(self, sig, types, args, gas):
         data = sel(sig) + encode(types, args)

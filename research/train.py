@@ -2,7 +2,7 @@
 and score every rule on the untouched 2026 hold-out. Writes data/model/model.json
 and data/model/eval.json.
 """
-import json, sys, numpy as np, pandas as pd
+import json, os, sys, numpy as np, pandas as pd
 from pathlib import Path
 
 D = Path(sys.argv[1] if len(sys.argv) > 1 else "data/model")
@@ -40,8 +40,14 @@ idx = rng.choice(len(tr), size=min(len(tr), 1_500_000), replace=False)
 Xz = z(X[idx]); g = tr.gain.to_numpy()[idx]
 y = tr.crash_later.to_numpy()[idx].astype(np.float64)
 # each touch counts once: weight rows by 1 / (bars of that touch in the data)
-cnt = tr.groupby("eid").eid.transform("size").to_numpy()[idx]
-w = 1.0 / cnt; w = w / w.mean()
+# Default: every row counts equally. WEIGHTED=1: each touch counts once (a variant that lost on 2025 validation).
+# The shipped weights (app/data/model.json) came from an earlier revision of this script; rerunning it gives a
+# close but not identical network. Every published number is computed from the committed weights.
+if os.environ.get("WEIGHTED") == "1":
+    cnt = tr.groupby("eid").eid.transform("size").to_numpy()[idx]
+    w = 1.0 / cnt; w = w / w.mean()
+else:
+    w = np.ones(len(idx))
 
 W1 = rng.normal(0, np.sqrt(2 / len(FEATS)), (len(FEATS), HID)); b1 = np.zeros(HID)
 W2 = rng.normal(0, np.sqrt(1 / HID), HID); b2 = 0.0
@@ -88,4 +94,4 @@ for nm, lo, hi in [("val", T_VAL, T_TEST), ("test", T_TEST, 9e12)]:
                "auc_allbars_ai": float(roc_auc_score(rr.crash_later, rr.score)), "auc_allbars_depth": float(roc_auc_score(rr.crash_later, -rr.f0))}
 print(json.dumps(res, indent=1))
 json.dump({"feats": FEATS, "mu": mu.tolist(), "sd": sd.tolist(), "clip": CLIP, "W1": W1.tolist(), "b1": b1.tolist(), "W2": W2.tolist(), "b2": b2, "threshold": 0.0, "train_auc": res},
-          open(D / "model.json", "w"), indent=1)
+          open(Path(os.environ.get("OUT", D / "model.json")), "w"), indent=1)

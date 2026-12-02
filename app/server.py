@@ -8,6 +8,8 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, FileResponse, Response
 from starlette.routing import Route, Mount
 from starlette.staticfiles import StaticFiles
+from starlette.middleware import Middleware
+from starlette.middleware.gzip import GZipMiddleware
 from wick.twin import IntModel
 from wick import replay as RP
 from wick.chain import Chain, run_id_from, decode_decision, decode_exit, decode_req, T_DEC, T_REQ, T_EXIT
@@ -227,6 +229,11 @@ from contextlib import asynccontextmanager
 @asynccontextmanager
 async def lifespan(app):
     task = asyncio.create_task(worker())
+    async def warm():
+        await asyncio.sleep(0.2)
+        await asyncio.to_thread(gallery)
+        await asyncio.to_thread(lambda: chain.acct)
+    asyncio.create_task(warm())
     yield
     task.cancel()
 
@@ -235,4 +242,4 @@ app = Starlette(routes=[
     Route("/api/meta", api_meta), Route("/api/touch/{tid}", api_touch), Route("/api/day", api_day),
     Route("/api/run", api_run_post, methods=["POST"]), Route("/api/run/{rid}", api_run_get), Route("/api/status", api_status),
     Mount("/static", StaticFiles(directory=HERE / "static")),
-], lifespan=lifespan)
+], lifespan=lifespan, middleware=[Middleware(GZipMiddleware, minimum_size=1000)])
