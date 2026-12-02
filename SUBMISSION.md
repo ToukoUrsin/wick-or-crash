@@ -5,6 +5,7 @@ The number: on 939 stop hits in Jan–Oct 2026 (six coins, real Binance prices, 
 Stops sit 1.5–3% under the last hour's high by coin.
 
 Live: https://hk-reactive-omni-buildath.fly.dev — pick a 2026 stop hit or any coin and day (pulled live from Binance) and replay it on-chain. Every score, callback and tx links to the explorers.
+Video: https://hk-reactive-omni-buildath.fly.dev/video
 Code: https://github.com/ToukoUrsin/wick-or-crash
 
 How: Desk on Base Sepolia (0xD6701e9fC0B04D009E6499E8DA03dce3DD1b1a88) replays real bars and emits Zone for each bar under the stop. WickOrCrash on Lasna (0xC328cCc34D9cB6Bb3Dc42589eC257912F543927d) subscribes; react() runs the 10→16→1 integer network (about 34k gas), logs score and inputs, and requests a callback that sells on Base 4–8 blocks (about 1 s) later. Both verified.

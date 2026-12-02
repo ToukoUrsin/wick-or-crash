@@ -325,6 +325,10 @@ async def worker():
 async def index(req):
     return FileResponse(HERE / "static" / "index.html", headers={"cache-control": "no-cache"})
 
+
+async def video_page(request):
+    return FileResponse(HERE / "static" / "video.html", headers={"cache-control": "no-cache"})
+
 async def health(req): return Response("ok")
 
 from contextlib import asynccontextmanager
@@ -340,7 +344,7 @@ async def lifespan(app):
     task.cancel()
 
 app = Starlette(routes=[
-    Route("/", index), Route("/healthz", health),
+    Route("/", index), Route("/healthz", health), Route("/video", video_page),
     Route("/api/meta", api_meta), Route("/api/touch/{tid}", api_touch), Route("/api/day", api_day),
     Route("/api/run", api_run_post, methods=["POST"]), Route("/api/run/{rid}", api_run_get), Route("/api/status", api_status),
     Mount("/static", StaticFiles(directory=HERE / "static")),

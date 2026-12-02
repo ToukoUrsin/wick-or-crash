@@ -8,3 +8,6 @@ broadcast/
 __pycache__/
 *.pyc
 .impeccable/
+
+# demo film (served from Fly, kept out of git)
+app/static/video/
