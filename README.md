@@ -100,7 +100,7 @@ Dependencies: [reactive-lib-omni](https://github.com/Reactive-Network/reactive-l
 
 - Six large coins, one stop distance per coin (under the last hour's high: Bitcoin 1.5%, Ether 2%, BNB 2.5%, Solana, XRP and Dogecoin 3%, wider for coins that move more; fixed when the dataset was built), one floor (2% under the stop), one horizon (60 minutes).
 - Bars are replayed by an operator wallet, not read from a live price feed. A production version would subscribe to a DEX or oracle event on mainnet instead of `Zone`.
-- The 2026 Jan–Oct hold-out was looked at while comparing three model variants (the shipped one was the best on 2025 validation). November 2026 is the clean check, and it is small (235 stop hits).
+- The 2026 Jan–Oct hold-out was looked at while comparing three model variants (the shipped one was the best on 2025 validation). November 2026 is the clean check, and it is small (163 stop hits).
 - "Any day" lets you pick days from 2022–2025 too; those were used to build the model, so only 2026 days are a fair test (the page says so).
 - The public site limits on-chain runs (6 per network per hour, 60 per day, the daily count read back from the chain) to stay within testnet funds; runs go one at a time, and every run stays viewable by link.
 
