@@ -1,7 +1,10 @@
-data/
+/data/
 node_modules/
 out/
 cache/
 .env
 *.local.*
 broadcast/
+__pycache__/
+*.pyc
+.impeccable/

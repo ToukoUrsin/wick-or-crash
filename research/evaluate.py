@@ -3,8 +3,8 @@ exact integer math that runs on chain (twin of WickOrCrash.features + Model.scor
 picks each rule's setting on 2025 only, and reports 2026. Writes numbers.json."""
 import json, sys, subprocess, numpy as np, pandas as pd
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent))
-from twin import IntModel, features
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+from wick.twin import IntModel, features
 
 D = Path("data/model"); OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "numbers.json")
 T_VAL, T_TEST = 1735689600, 1767225600
@@ -50,7 +50,22 @@ F = np.stack([
 z = np.clip(tdiv((F - np.array(m.MU)) * M6, np.array(m.SD)), -m.CLIP, m.CLIP)
 h = tdiv(z @ np.array(m.W1, dtype=np.int64), M6) + np.array(m.B1)
 s = tdiv(np.where(h > 0, h, 0) @ np.array(m.W2, dtype=np.int64), M6) + m.B2
-rows["score"] = s
+rows["score_vec"] = s
+# Exact on-chain path: integer EMAs carried bar by bar from the touch, as Desk.push() does.
+from wick.replay import score_all
+exact = {}
+for eid in rows.eid.unique():
+    sy, i = pos[eid]
+    c, l, q = A("closes", sy)[i], A("lows", sy)[i], A("qv", sy)[i]
+    init = [A("ev_s", sy)[i, 359], A("ev_f", sy)[i, 359], A("ea_s", sy)[i, 359], A("ea_f", sy)[i, 359]]
+    st = float(eps.loc[eps.eid == eid, "stop"].iloc[0]) if False else None
+    exact[eid] = (sy, i, c[348:], l[348:], q[348:], init)
+stops = dict(zip(eps.eid, eps.stop))
+ex_scores = {}
+for eid, (sy, i, c, l, q, init) in exact.items():
+    for k, v in score_all(c, l, q, init, stops[eid], m).items(): ex_scores[(eid, k)] = v
+rows["score"] = [ex_scores.get((e, k), sv) for e, k, sv in zip(rows.eid, rows.k, rows.score_vec)]
+print("exact on-chain scores for", len(ex_scores), "bars; rows using vector fallback:", int(sum((e, k) not in ex_scores for e, k in zip(rows.eid, rows.k))), flush=True)
 rows["depth"] = F[:, 0]
 rows["vol"] = F[:, 9]
 # spot check against the scalar twin (exactly what the Solidity parity test checks)

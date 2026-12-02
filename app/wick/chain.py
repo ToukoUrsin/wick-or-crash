@@ -1,0 +1,111 @@
+"""Talks to Base Sepolia (Desk) and Reactive Lasna (WickOrCrash) over plain JSON-RPC."""
+import asyncio, os, time
+import httpx
+from eth_account import Account
+from eth_abi import encode, decode
+from eth_utils import keccak
+
+BASE_RPC = os.environ.get("BASE_RPC", "https://sepolia.base.org")
+LASNA_RPC = os.environ.get("LASNA_RPC", "https://lasna-rpc.rnk.dev/")
+BASE_CHAIN = 84532
+
+def sel(sig): return keccak(text=sig)[:4]
+def topic(sig): return "0x" + keccak(text=sig).hex()
+
+T_RUN = topic("RunStarted(uint256,bytes32,uint64,int256,int256,uint32)")
+T_ZONE = topic("Zone(uint256,uint256,int256,int256,int256,int256,int256,int256,int256,int256,int256,int256,int256,int256)")
+T_EXIT = topic("Exit(uint256,uint8,uint256,uint256,int256,int256,uint8)")
+T_END = topic("RunEnded(uint256,uint256,int256,int256,int256)")
+T_DEC = topic("Decision(uint256,uint256,int256,bool,int256[10])")
+T_REQ = topic("ExitRequested(uint256,uint8,uint256,int256,uint8)")
+
+class Rpc:
+    def __init__(self, url):
+        self.url = url; self.c = httpx.AsyncClient(timeout=20); self.i = 0
+    async def __call__(self, method, *params):
+        self.i += 1
+        for attempt in range(4):
+            try:
+                r = await self.c.post(self.url, json={"jsonrpc": "2.0", "id": self.i, "method": method, "params": list(params)})
+                j = r.json()
+                if "error" in j: raise RuntimeError(f"{method}: {j['error']}")
+                return j["result"]
+            except (httpx.HTTPError, ValueError) as e:
+                if attempt == 3: raise
+                await asyncio.sleep(0.5 * (attempt + 1))
+
+class Chain:
+    def __init__(self, desk, reactive, pk):
+        self.desk = desk; self.reactive = reactive
+        self.acct = Account.from_key(pk) if pk else None
+        self.base = Rpc(BASE_RPC); self.lasna = Rpc(LASNA_RPC)
+        self.nonce = None; self.lock = asyncio.Lock()
+
+    async def send(self, sig, types, args, gas):
+        data = sel(sig) + encode(types, args)
+        async with self.lock:
+            if self.nonce is None:
+                self.nonce = int(await self.base("eth_getTransactionCount", self.acct.address, "pending"), 16)
+            blk = await self.base("eth_getBlockByNumber", "latest", False)
+            basefee = int(blk["baseFeePerGas"], 16)
+            tip = 1_000_000  # 0.001 gwei
+            tx = {"to": self.desk, "data": "0x" + data.hex(), "value": 0, "gas": gas, "nonce": self.nonce, "chainId": BASE_CHAIN,
+                  "maxFeePerGas": basefee * 3 + tip, "maxPriorityFeePerGas": tip, "type": 2}
+            signed = self.acct.sign_transaction(tx)
+            raw = getattr(signed, "raw_transaction", None) or signed.rawTransaction
+            try:
+                h = await self.base("eth_sendRawTransaction", "0x" + raw.hex().removeprefix("0x"))
+            except Exception:
+                self.nonce = None
+                raise
+            self.nonce += 1
+            return h
+
+    async def receipt(self, h, timeout=60):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            r = await self.base("eth_getTransactionReceipt", h)
+            if r: return r
+            await asyncio.sleep(0.7)
+        raise TimeoutError(h)
+
+    async def base_block(self): return int(await self.base("eth_blockNumber"), 16)
+    async def lasna_block(self): return int(await self.lasna("eth_blockNumber"), 16)
+
+    async def logs(self, which, frm, to, address, topics):
+        rpc = self.base if which == "base" else self.lasna
+        out = []
+        step = 190 if which == "base" else 20000
+        a = frm
+        while a <= to:
+            b = min(to, a + step)
+            out += await rpc("eth_getLogs", {"fromBlock": hex(a), "toBlock": hex(b), "address": address, "topics": topics})
+            a = b + 1
+        return out
+
+    async def balances(self):
+        res = {}
+        try:
+            res["reactive_react"] = int(await self.lasna("eth_getBalance", self.reactive, "latest"), 16) / 1e18
+            res["desk_eth"] = int(await self.base("eth_getBalance", self.desk, "latest"), 16) / 1e18
+            if self.acct: res["operator_eth"] = int(await self.base("eth_getBalance", self.acct.address, "latest"), 16) / 1e18
+        except Exception as e:
+            res["error"] = str(e)[:200]
+        return res
+
+def run_id_from(receipt):
+    for l in receipt["logs"]:
+        if l["topics"][0] == T_RUN: return int(l["topics"][1], 16)
+    raise RuntimeError("no RunStarted log")
+
+def decode_decision(l):
+    score, sell, feats = decode(["int256", "bool", "int256[10]"], bytes.fromhex(l["data"][2:]))
+    return dict(idx=int(l["topics"][2], 16), score=score, sell=sell, tx=l["transactionHash"], block=int(l["blockNumber"], 16))
+
+def decode_exit(l):
+    dec, fill, price, score, why = decode(["uint256", "uint256", "int256", "int256", "uint8"], bytes.fromhex(l["data"][2:]))
+    return dict(strat=int(l["topics"][2], 16), idx=dec, fill_idx=fill, price=price / 1e8, score=score, why=why, tx=l["transactionHash"], block=int(l["blockNumber"], 16))
+
+def decode_req(l):
+    idx, score, why = decode(["uint256", "int256", "uint8"], bytes.fromhex(l["data"][2:]))
+    return dict(strat=int(l["topics"][2], 16), idx=idx, score=score, why=why, tx=l["transactionHash"], block=int(l["blockNumber"], 16))

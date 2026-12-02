@@ -1,0 +1,139 @@
+{
+ "what": "Stop-loss touches: first 5 s close at or under a stop set 2% below the prior 60 min high. Hard floor 2% under the stop. Horizon 60 min. Fills at the next 5 s close.",
+ "source": "Binance spot 1 s klines, data.binance.vision, aggregated to 5 s bars; BTC ETH SOL BNB XRP DOGE vs USDT",
+ "train": "2022-01..2024-12",
+ "validation": "2025-01..2025-12",
+ "holdout": {
+  "plain": {
+   "exit_rate": 1.0,
+   "shakeout_rate": 0.5729499467518637,
+   "shakeouts": 538,
+   "crash_bps_vs_plain": 0.0,
+   "wick_bps_vs_plain": 0.0,
+   "mean_bps_vs_plain": 0.0,
+   "worst_bps_vs_plain": 0.0
+  },
+  "floor_only": {
+   "exit_rate": 0.17891373801916932,
+   "shakeout_rate": 0.12034078807241747,
+   "shakeouts": 113,
+   "crash_bps_vs_plain": -171.45457180768454,
+   "wick_bps_vs_plain": 40.10256260108552,
+   "mean_bps_vs_plain": 2.252084879388637,
+   "worst_bps_vs_plain": -331.1796064381867
+  },
+  "ai": {
+   "exit_rate": 0.39829605963791265,
+   "shakeout_rate": 0.2417465388711395,
+   "shakeouts": 227,
+   "crash_bps_vs_plain": -63.420214047500636,
+   "wick_bps_vs_plain": 17.34441749609212,
+   "mean_bps_vs_plain": 2.8945153668870276,
+   "worst_bps_vs_plain": -238.34100438822503
+  },
+  "deeper_stop": {
+   "exit_rate": 0.4068157614483493,
+   "shakeout_rate": 0.2523961661341853,
+   "shakeouts": 237,
+   "crash_bps_vs_plain": -87.54149078019597,
+   "wick_bps_vs_plain": 19.572448353154137,
+   "mean_bps_vs_plain": 0.4082931088486858,
+   "worst_bps_vs_plain": -241.38135171119845
+  },
+  "confirm": {
+   "exit_rate": 0.5910543130990416,
+   "shakeout_rate": 0.3514376996805112,
+   "shakeouts": 330,
+   "crash_bps_vs_plain": -166.7608195541539,
+   "wick_bps_vs_plain": 36.96766269743602,
+   "mean_bps_vs_plain": 0.517838396832072,
+   "worst_bps_vs_plain": -331.1796064381867
+  },
+  "vol_at_touch": {
+   "exit_rate": 0.3045793397231097,
+   "shakeout_rate": 0.1757188498402556,
+   "shakeouts": 165,
+   "crash_bps_vs_plain": -96.16679172677549,
+   "wick_bps_vs_plain": 29.727389997822602,
+   "mean_bps_vs_plain": 7.203191350610163,
+   "worst_bps_vs_plain": -271.2254056897023
+  }
+ },
+ "holdout_touches": 939,
+ "holdout_crashes": 168,
+ "holdout_wicks": 771,
+ "protocol": "Every rule's setting picked on 2025 so it sells into half as many shake-outs as the plain stop; scored once on 2026. Shake-out = sold, and the price 60 min after the touch was above the sale price. Crash = price broke the hard floor within 60 min.",
+ "settings": {
+  "ai_threshold_logit_x1e6": -250000,
+  "deeper_stop_extra_drop_x1e6": 10000,
+  "confirm_bars": 600,
+  "vol_at_touch_x1e6": 40760,
+  "val_target_shakeout_rate": 0.27737403100775193
+ },
+ "ai_vs_deeper_stop": {
+  "crash_bps_mean": 24.12127673269535,
+  "crash_bps_ci95": [
+   17.52259539021316,
+   30.860812195558257
+  ],
+  "all_bps_mean": 2.4862222580383424,
+  "all_bps_ci95": [
+   -0.5601723679806057,
+   5.468069055167555
+  ],
+  "shakeouts": [
+   227,
+   237
+  ]
+ },
+ "ai_mean_bps_vs_plain_ci95": [
+  -2.770291139680116,
+  8.660274449782706
+ ],
+ "validation_at_setting": {
+  "ai": {
+   "exit_rate": 0.5053294573643411,
+   "shakeout_rate": 0.2819767441860465,
+   "shakeouts": 582,
+   "crash_bps_vs_plain": -59.657900657011474,
+   "wick_bps_vs_plain": 20.790608625575427,
+   "mean_bps_vs_plain": 0.36666537747681266,
+   "worst_bps_vs_plain": -216.07075592253722
+  },
+  "deeper_stop": {
+   "exit_rate": 0.498546511627907,
+   "shakeout_rate": 0.2742248062015504,
+   "shakeouts": 566,
+   "crash_bps_vs_plain": -82.92617508004567,
+   "wick_bps_vs_plain": 28.50181313713721,
+   "mean_bps_vs_plain": 0.21292465564310803,
+   "worst_bps_vs_plain": -276.7299147901503
+  },
+  "confirm": {
+   "exit_rate": 0.6114341085271318,
+   "shakeout_rate": 0.31443798449612403,
+   "shakeouts": 649,
+   "crash_bps_vs_plain": -161.51672851671628,
+   "wick_bps_vs_plain": 57.21831980100589,
+   "mean_bps_vs_plain": 1.686747456777976,
+   "worst_bps_vs_plain": -415.35398951398685
+  },
+  "vol_at_touch": {
+   "exit_rate": 0.48255813953488375,
+   "shakeout_rate": 0.27761627906976744,
+   "shakeouts": 573,
+   "crash_bps_vs_plain": -90.55785505124071,
+   "wick_bps_vs_plain": 28.210378377889718,
+   "mean_bps_vs_plain": -1.9420219694282759,
+   "worst_bps_vs_plain": -415.35398951398685
+  }
+ },
+ "parity": "300 sampled rows: vectorised int64 == scalar twin; Solidity parity test checks 200 rows",
+ "model": {
+  "inputs": 10,
+  "hidden": 16,
+  "params": 193,
+  "threshold_x1e6": -250000
+ },
+ "commit": "b2fb5828d575cbfb8f0e6a913c0ff28f3da6a272"
+}

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wick or Crash — a stop-loss that knows the difference</title>
+<meta name="description" content="When price hits your stop, a small neural network inside a Reactive Network contract decides on every 5-second bar: sell, or wait it out.">
+<link rel="preload" href="/static/fonts/public-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/public-sans-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 2v12' stroke='%230F2A3D' stroke-width='1.6'/%3E%3Cpath d='M2.8 2.5h9l-2.6 3 2.6 3h-9z' fill='%23C8361F'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="mast">
+  <div class="wrap mast-in">
+    <a class="mark" href="/"><svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="true"><path d="M2 1v16" stroke="currentColor" stroke-width="1.6"/><path d="M2.8 1.6h10.4l-3 3.6 3 3.6H2.8z" fill="#E5533B"/></svg>Wick or Crash</a>
+    <nav class="mast-nav"><a href="#how">How it works</a><a href="#test">The test</a><a id="repo-link" href="https://github.com/ToukoUrsin/wick-or-crash">Code</a></nav>
+  </div>
+</header>
+
+<main>
+  <section class="wrap intro">
+    <h1>A stop-loss that knows a wick from a crash.</h1>
+    <p class="lede">When the price hits your stop, a small neural network inside a <a href="https://reactive.network">Reactive Network</a> contract looks at every 5-second bar and decides: sell now, or wait it out. A hard floor 2% lower always sells.</p>
+    <p class="proof" id="proof">Loading the test results…</p>
+  </section>
+
+  <section class="wrap bench" aria-label="Try it">
+    <div class="picker">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-set" aria-selected="true" aria-controls="pane-set">2026 test set</button>
+        <button role="tab" id="tab-day" aria-selected="false" aria-controls="pane-day">Any day</button>
+      </div>
+      <div id="pane-set" role="tabpanel" aria-labelledby="tab-set">
+        <div class="filters">
+          <label>Coin <select id="f-sym"><option value="">All six</option></select></label>
+          <label>Show <select id="f-kind">
+            <option value="">All stop hits</option>
+            <option value="wick">Wicks (no crash)</option>
+            <option value="crash">Crashes</option>
+            <option value="held">AI held, plain stop sold</option>
+          </select></label>
+        </div>
+        <p class="count" id="set-count"></p>
+      </div>
+      <div id="pane-day" role="tabpanel" aria-labelledby="tab-day" hidden>
+        <form class="filters" id="day-form">
+          <label>Coin <select id="d-sym"></select></label>
+          <label>Day (UTC) <input type="date" id="d-date" min="2022-01-02" required></label>
+          <button type="submit" class="btn" id="d-go">Find stop hits</button>
+        </form>
+        <p class="count" id="day-count">Pulls that day's trades from Binance's public archive and finds every moment the price fell 2% under its last-hour high.</p>
+      </div>
+      <ol class="list" id="list" aria-live="polite"></ol>
+    </div>
+
+    <article class="plate" id="plate" aria-live="polite">
+      <div class="plate-head">
+        <div>
+          <h2 id="p-title">Pick a stop hit</h2>
+          <p class="sub" id="p-sub"></p>
+        </div>
+        <span class="verdict" id="p-verdict"></span>
+      </div>
+      <div class="chart" id="chart" role="img" aria-label="Price chart"></div>
+      <div class="risk" id="risk" aria-label="Crash risk the contract gave each bar"></div>
+      <dl class="results" id="results"></dl>
+      <div class="run">
+        <button class="btn primary" id="run-btn" disabled>Replay it on-chain</button>
+        <p class="run-note" id="run-note">Sends these bars to a contract on Base Sepolia. The Reactive Network contract judges each one and sells through a callback. Test networks; fills are simulated at the replayed price.</p>
+      </div>
+      <ol class="steps" id="steps" hidden></ol>
+    </article>
+  </section>
+
+  <section class="wrap how" id="how">
+    <h2>How it works</h2>
+    <div class="how-grid">
+      <svg class="flow" viewBox="0 0 320 236" role="img" aria-label="Bars go to the Desk on Base Sepolia, the reactive contract on Reactive Network judges them, a callback sells on Base Sepolia">
+        <g class="node"><rect x="1" y="1" width="318" height="60" rx="4"/><text x="16" y="26">Desk · Base Sepolia</text><text x="16" y="46" class="t2">replays real 5 s bars, holds two positions</text></g>
+        <path d="M80 62v42" class="arrow"/><text x="90" y="88" class="t3">each bar under the stop</text>
+        <g class="node hot"><rect x="1" y="105" width="318" height="60" rx="4"/><text x="16" y="130">WickOrCrash · Reactive Network</text><text x="16" y="150" class="t2">10 inputs → 16 → crash risk, inside react()</text></g>
+        <path d="M240 166v42" class="arrow"/><text x="102" y="192" class="t3">callback: sell</text>
+        <g class="node"><rect x="1" y="209" width="318" height="26" rx="4"/><text x="16" y="227" class="t2">Desk.exit() fills at the next bar's close</text></g>
+      </svg>
+      <div class="how-text">
+        <p><strong>The stop.</strong> Your stop sits 2% under the highest price of the last hour. A plain stop sells the moment the price closes there. Often that is a wick: the price snaps back and you sold the bottom.</p>
+        <p><strong>The judge.</strong> From the first touch, every 5-second bar under the stop goes to a reactive contract on Reactive Network. It works out ten numbers (how deep, how fast, how loud the volume, how wild the last minute was) and runs them through a small neural network written into the contract. Above its line, it sells. A floor 2% under the stop always sells.</p>
+        <p><strong>The proof it's on-chain.</strong> The page shows each score the contract emitted, with links. The same integer math runs in the browser preview, and the two match bar for bar.</p>
+        <dl class="addr" id="addr"></dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap test" id="test">
+    <h2>The test</h2>
+    <p id="test-lede"></p>
+    <div class="table-wrap"><table id="rules"></table></div>
+    <p class="small" id="test-protocol"></p>
+    <h3>What this does not show</h3>
+    <ul class="small limits">
+      <li>On average, every rule ends up close to the plain stop. The AI does not make money on its own; it trades fewer shake-outs for some extra loss when a crash is real.</li>
+      <li>Fills are simulated at the next 5-second close. No order book, fees or slippage.</li>
+      <li>Runs on test networks with replayed prices, not live markets.</li>
+    </ul>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <p>Built by Touko Ursin with AI agents (Claude). Price data: Binance spot trades from <a href="https://data.binance.vision">data.binance.vision</a>. MIT licence.</p>
+</footer>
+<script src="/static/app.js" defer></script>
+</body>
+</html>

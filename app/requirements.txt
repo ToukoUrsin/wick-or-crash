@@ -1,0 +1,8 @@
+starlette==1.10.0
+uvicorn==0.55.0
+httpx==0.29.0
+numpy==2.5.5
+eth-account==0.14.0
+eth-abi==6.0.0
+eth-utils==6.0.0
+pycryptodome==3.24.1

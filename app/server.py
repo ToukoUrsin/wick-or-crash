@@ -1,0 +1,238 @@
+"""Wick or Crash web app: static page + JSON API + on-chain replays."""
+import asyncio, datetime as dt, json, os, time, uuid
+from collections import OrderedDict, defaultdict, deque
+from pathlib import Path
+import numpy as np
+import httpx
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse, FileResponse, Response
+from starlette.routing import Route, Mount
+from starlette.staticfiles import StaticFiles
+from wick.twin import IntModel
+from wick import replay as RP
+from wick.chain import Chain, run_id_from, decode_decision, decode_exit, decode_req, T_DEC, T_REQ, T_EXIT
+
+HERE = Path(__file__).parent
+DATA = HERE / "data"
+DEP = json.loads((DATA / "deployments.json").read_text())
+DESK = DEP["baseSepolia"]["Desk"]; REACTIVE = DEP["lasna"]["WickOrCrash"]
+MODEL = IntModel(DATA / "model.json")
+NUMBERS = json.loads((DATA / "numbers.json").read_text()) if (DATA / "numbers.json").exists() else {}
+SYMS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"]
+chain = Chain(DESK, REACTIVE, os.environ.get("OPERATOR_PK"))
+
+_G = {}
+def gallery():
+    if not _G:
+        _G["meta"] = json.loads((DATA / "gallery.json").read_text())
+        z = np.load(DATA / "gallery.npz")
+        _G.update({k: z[k] for k in z.files})
+    return _G
+
+RECORDED = json.loads((DATA / "runs.json").read_text()) if (DATA / "runs.json").exists() else []
+RUNS = OrderedDict((r["id"], r) for r in RECORDED)
+QUEUE = deque(); BUSY = {"run": None}
+IP_HITS = defaultdict(deque); DAY = {"date": None, "n": 0}
+MAX_PER_IP_HOUR, MAX_PER_DAY = 4, 60
+DAYS = OrderedDict()
+
+def client_ip(req):
+    return req.headers.get("fly-client-ip") or req.headers.get("x-forwarded-for", "").split(",")[0].strip() or (req.client.host if req.client else "?")
+
+def summary(m):
+    keys = ["id", "sym", "t", "stop", "floor", "crash", "plain_k", "ai_k", "ai_why", "plain_px", "ai_px", "end_px", "ai_vs_plain_bps", "plain_shakeout", "ai_shakeout"]
+    return {k: m.get(k) for k in keys}
+
+def touch_payload(tid):
+    """Bars for chart + on-chain replay. Gallery ids are ints; live-day ids are 'SYM:DATE:n'."""
+    if isinstance(tid, str) and ":" in tid:
+        sym, date, n = tid.split(":"); d = DAYS.get((sym, date))
+        if not d: return None
+        return d["touches"][int(n)]
+    g = gallery(); i = int(tid)
+    if i < 0 or i >= len(g["meta"]): return None
+    m = dict(g["meta"][i])
+    m.update(close=g["close"][i].tolist(), low=g["low"][i].tolist(), qv=g["qv"][i].tolist(), init=g["init"][i].tolist(), ctx=g["ctx"][i][::6].tolist())
+    return m
+
+async def api_meta(req):
+    g = gallery()
+    return JSONResponse({"numbers": NUMBERS, "deployments": DEP, "symbols": SYMS,
+                         "gallery": [summary(m) for m in g["meta"]],
+                         "runs": [run_public(r, brief=True) for r in list(RUNS.values())[-30:]]})
+
+async def api_touch(req):
+    p = touch_payload(req.path_params["tid"])
+    if p is None: return JSONResponse({"error": "not found"}, 404)
+    return JSONResponse({k: v for k, v in p.items() if k not in ("qv", "init", "low")})
+
+async def fetch_zip(client, sym, day):
+    url = RP.BASE_URL.format(s=sym, d=day.isoformat())
+    r = await client.get(url)
+    if r.status_code != 200: return None
+    return r.content
+
+async def api_day(req):
+    sym = req.query_params.get("sym", "")
+    date = req.query_params.get("date", "")
+    if sym not in SYMS: return JSONResponse({"error": "Pick one of " + ", ".join(SYMS)}, 400)
+    try: day = dt.date.fromisoformat(date)
+    except ValueError: return JSONResponse({"error": "Date must look like 2025-04-07"}, 400)
+    if day < dt.date(2022, 1, 2) or day >= dt.date.today(): return JSONResponse({"error": "Pick a day between 2022-01-02 and yesterday"}, 400)
+    key = (sym, date)
+    if key not in DAYS:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as c:
+            raws = await asyncio.gather(*(fetch_zip(c, sym, day + dt.timedelta(days=o)) for o in (-1, 0, 1)))
+        if raws[1] is None: return JSONResponse({"error": "Binance has not published that day yet"}, 404)
+        parts = [RP.parse_day(r) for r in raws if r is not None]
+        cols = [np.concatenate([p[i] for p in parts]) for i in range(6)]
+        T, C, Hh, L, Q = RP.bars_from_seconds(*cols)
+        start = dt.datetime.combine(day, dt.time(), tzinfo=dt.timezone.utc).timestamp()
+        found, (evS, evF, eaS, eaF) = RP.touches_for_day(T, C, Hh, L, Q, start, start + 86400)
+        touches = []
+        for n, f in enumerate(found):
+            i = f["i"]
+            if not f["complete"]: continue
+            sl = slice(i - RP.W, i + RP.H + 1)
+            close, low, qv = C[sl], L[sl], Q[sl]
+            init = [evS[i - 1], evF[i - 1], eaS[i - 1], eaF[i - 1]]
+            r = RP.replay(close, low, qv, init, f["stop"], MODEL)
+            m = dict(id=f"{sym}:{date}:{len(touches)}", sym=sym, t=f["t"], stop=f["stop"], floor=f["stop"] * 0.98, **r, **RP.outcome(close, r, f["stop"]))
+            m.update(close=close.tolist(), low=low.tolist(), qv=qv.tolist(), init=[float(x) for x in init],
+                     ctx=C[max(0, i - RP.PRE):i - RP.W][::6].tolist())
+            touches.append(m)
+        DAYS[key] = {"touches": touches}
+        while len(DAYS) > 24: DAYS.popitem(last=False)
+    return JSONResponse({"sym": sym, "date": date, "touches": [summary(m) for m in DAYS[key]["touches"]]})
+
+def run_public(r, brief=False):
+    keys = ["id", "touch", "sym", "t", "state", "error", "run_id", "created", "finished", "queue", "start_tx", "end_tx", "pushes", "bars_posted",
+            "decisions", "requests", "exits", "expected", "recorded"]
+    out = {k: r.get(k) for k in keys}
+    if brief:
+        out.pop("decisions", None); out["n_decisions"] = len(r.get("decisions") or [])
+        out.pop("pushes", None)
+    return out
+
+async def api_run_get(req):
+    r = RUNS.get(req.path_params["rid"])
+    if not r: return JSONResponse({"error": "not found"}, 404)
+    out = run_public(r)
+    out["queue"] = list(QUEUE).index(r["id"]) + 1 if r["id"] in QUEUE else 0
+    return JSONResponse(out)
+
+async def api_run_post(req):
+    if not chain.acct: return JSONResponse({"error": "On-chain runs are off on this server"}, 503)
+    body = await req.json()
+    p = touch_payload(body.get("touch"))
+    if p is None: return JSONResponse({"error": "Unknown touch"}, 404)
+    ip = client_ip(req); now = time.time(); hits = IP_HITS[ip]
+    while hits and now - hits[0] > 3600: hits.popleft()
+    if len(hits) >= MAX_PER_IP_HOUR: return JSONResponse({"error": "That is 4 on-chain runs from you this hour. Recorded runs are below."}, 429)
+    today = dt.date.today().isoformat()
+    if DAY["date"] != today: DAY.update(date=today, n=0)
+    if DAY["n"] >= MAX_PER_DAY: return JSONResponse({"error": "Today's testnet budget is used up. Recorded runs are below."}, 429)
+    if len(QUEUE) >= 5: return JSONResponse({"error": "Five runs are already waiting. Try again in a few minutes."}, 429)
+    bal = await chain.balances()
+    if bal.get("reactive_react", 0) < 1.0 or bal.get("operator_eth", 0) < 0.005:
+        return JSONResponse({"error": "The testnet wallets are low. Recorded runs are below.", "balances": bal}, 503)
+    hits.append(now); DAY["n"] += 1
+    rid = uuid.uuid4().hex[:10]
+    RUNS[rid] = r = dict(id=rid, touch=p["id"], sym=p["sym"], t=p["t"], state="queued", created=now, pushes=[], decisions=[], requests=[], exits=[],
+                         bars_posted=0, expected={k: p.get(k) for k in ["plain_k", "ai_k", "ai_why"]})
+    while len(RUNS) > 200: RUNS.popitem(last=False)
+    QUEUE.append(rid)
+    return JSONResponse(run_public(r))
+
+async def api_status(req):
+    return JSONResponse({"balances": await chain.balances(), "busy": BUSY["run"], "queue": len(QUEUE), "runs_today": DAY["n"]})
+
+def i8(x): return int(round(x * 1e8))
+
+async def poll_logs(r):
+    try:
+        bb, lb = await chain.base_block(), await chain.lasna_block()
+        rid_topic = "0x" + r["run_id"].to_bytes(32, "big").hex()
+        dec = await chain.logs("lasna", r["lasna_from"], lb, REACTIVE, [T_DEC, rid_topic])
+        req = await chain.logs("lasna", r["lasna_from"], lb, REACTIVE, [T_REQ, rid_topic])
+        ex = await chain.logs("base", r["base_from"], bb, DESK, [T_EXIT, rid_topic])
+        W = RP.W
+        r["decisions"] = [dict(d, k=d["idx"] - W) for d in map(decode_decision, dec)]
+        r["requests"] = [dict(d, k=d["idx"] - W) for d in map(decode_req, req)]
+        r["exits"] = [dict(d, k=d["idx"] - W) for d in map(decode_exit, ex)]
+    except Exception as e:
+        r["log_error"] = str(e)[:200]
+
+async def do_run(r):
+    p = touch_payload(r["touch"])
+    W = RP.W
+    close, low, qv, init = p["close"], p["low"], p["qv"], p["init"]
+    r["state"] = "starting"
+    r["base_from"] = await chain.base_block(); r["lasna_from"] = max(0, await chain.lasna_block() - 3)
+    sym = p["sym"].encode().ljust(32, b"\0")
+    stop_i = i8(p["stop"]); floor_i = stop_i * 98 // 100
+    h = await chain.send("startRun(bytes32,uint64,int256,int256,uint32,int256,int256,int256,int256,int256[],int256[])",
+                         ["bytes32", "uint64", "int256", "int256", "uint32", "int256", "int256", "int256", "int256", "int256[]", "int256[]"],
+                         [sym, int(p["t"]), stop_i, floor_i, 0, int(round(init[0])), int(round(init[1])), int(round(init[2] * 1e8)), int(round(init[3] * 1e8)),
+                          [i8(x) for x in close[:W]], [i8(x) for x in low[:W]]], 1_500_000)
+    r["start_tx"] = h
+    rc = await chain.receipt(h)
+    r["run_id"] = run_id_from(rc); r["state"] = "replaying"
+    k, n = 0, len(close) - W
+    pending = []
+    while k < n:
+        ai_done = any(e["strat"] == 2 for e in r["exits"])
+        ahead = close[W + k: W + k + 60]
+        size = 120 if ai_done else (60 if all(x > p["stop"] for x in ahead) else 12)
+        bars = [(i8(close[W + j]), i8(low[W + j]), int(round(qv[W + j]))) for j in range(k, min(n, k + size))]
+        h = await chain.send("push(uint256,(int256,int256,int256)[])", ["uint256", "(int256,int256,int256)[]"], [r["run_id"], bars],
+                             6_000_000 if size > 12 else 2_500_000)
+        r["pushes"].append({"tx": h, "from_k": k, "n": len(bars)}); pending.append(h)
+        k += len(bars); r["bars_posted"] = k
+        await asyncio.sleep(1.5)
+        await poll_logs(r)
+    for h in pending[-3:]:
+        await chain.receipt(h)
+    h = await chain.send("endRun(uint256)", ["uint256"], [r["run_id"]], 300_000)
+    r["end_tx"] = h; await chain.receipt(h)
+    r["state"] = "settling"
+    t0 = time.time()
+    while time.time() - t0 < 45:
+        await poll_logs(r)
+        need_ai = r["expected"]["ai_k"] is not None
+        if any(e["strat"] == 1 for e in r["exits"]) and (not need_ai or any(e["strat"] == 2 for e in r["exits"])): break
+        await asyncio.sleep(2)
+    r["state"] = "done"; r["finished"] = time.time()
+
+async def worker():
+    while True:
+        if QUEUE:
+            rid = QUEUE.popleft(); r = RUNS.get(rid)
+            if r:
+                BUSY["run"] = rid
+                try:
+                    await do_run(r)
+                except Exception as e:
+                    r["state"] = "failed"; r["error"] = str(e)[:300]
+                    chain.nonce = None
+                BUSY["run"] = None
+        await asyncio.sleep(0.5)
+
+async def index(req):
+    return FileResponse(HERE / "static" / "index.html", headers={"cache-control": "no-cache"})
+
+async def health(req): return Response("ok")
+
+from contextlib import asynccontextmanager
+@asynccontextmanager
+async def lifespan(app):
+    task = asyncio.create_task(worker())
+    yield
+    task.cancel()
+
+app = Starlette(routes=[
+    Route("/", index), Route("/healthz", health),
+    Route("/api/meta", api_meta), Route("/api/touch/{tid}", api_touch), Route("/api/day", api_day),
+    Route("/api/run", api_run_post, methods=["POST"]), Route("/api/run/{rid}", api_run_get), Route("/api/status", api_status),
+    Mount("/static", StaticFiles(directory=HERE / "static")),
+], lifespan=lifespan)

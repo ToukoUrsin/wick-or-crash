@@ -1,8 +1,8 @@
 """model.json -> contracts/src/Model.sol (unrolled integer network) + parity fixtures."""
 import json, sys, random, numpy as np, pandas as pd
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent))
-from twin import IntModel, features, NF
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+from wick.twin import IntModel, features, NF
 
 D = Path("data/model")
 m = IntModel(D / "model.json")
