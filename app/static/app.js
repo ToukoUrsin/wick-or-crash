@@ -314,6 +314,7 @@ async function boot() {
     e.preventDefault();
     const date = $("#d-date").value, sym = $("#d-sym").value, b = $("#d-go");
     if (!date) { $("#day-count").textContent = "Pick a day first."; return; }
+    if (date > $("#d-date").max || date < $("#d-date").min) { $("#day-count").textContent = "Pick a day between 2 Jan 2022 and yesterday."; return; }
     if (b.disabled) return;
     b.disabled = true; b.textContent = "Fetching trades…"; $("#day-count").textContent = "Downloading a day of 1-second trades from Binance and replaying them. About 10 seconds.";
     $("#list").innerHTML = "";

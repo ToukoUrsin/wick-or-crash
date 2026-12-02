@@ -46,7 +46,12 @@ def summary(m):
     return {k: m.get(k) for k in keys}
 
 def touch_payload(tid):
-    """Bars for chart + on-chain replay. Gallery ids are ints; live-day ids are 'SYM:DATE:n'."""
+    """Bars for chart + on-chain replay; None for an unknown or malformed id."""
+    try: return _touch_payload(tid)
+    except (ValueError, TypeError, IndexError, KeyError): return None
+
+def _touch_payload(tid):
+    """Gallery ids are ints; live-day ids are 'SYM:DATE:n'."""
     if isinstance(tid, str) and ":" in tid:
         sym, date, n = tid.split(":"); d = DAYS.get((sym, date))
         if not d: return None
@@ -124,10 +129,12 @@ async def api_run_get(req):
     return JSONResponse(out)
 
 async def api_run_post(req):
-    if not chain.acct: return JSONResponse({"error": "On-chain runs are off on this server"}, 503)
-    body = await req.json()
+    try: body = await req.json()
+    except Exception: body = None
+    if not isinstance(body, dict): return JSONResponse({"error": "Send JSON like {\"touch\": 471}"}, 400)
     p = touch_payload(body.get("touch"))
     if p is None: return JSONResponse({"error": "Unknown touch"}, 404)
+    if not chain.acct: return JSONResponse({"error": "On-chain runs are off on this server"}, 503)
     ip = client_ip(req); now = time.time(); hits = IP_HITS[ip]
     while hits and now - hits[0] > 3600: hits.popleft()
     if len(hits) >= MAX_PER_IP_HOUR: return JSONResponse({"error": "That is 4 on-chain runs from you this hour. Recorded runs are below."}, 429)
