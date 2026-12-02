@@ -76,10 +76,15 @@
    17.52259539021316,
    30.860812195558257
   ],
+  "crash_bps_ci95_by_day": [
+   11.309575956393411,
+   32.652702892659626
+  ],
+  "crash_days": 42,
   "all_bps_mean": 2.4862222580383424,
   "all_bps_ci95": [
-   -0.5601723679806057,
-   5.468069055167555
+   -0.5447214249620238,
+   5.45793358167083
   ],
   "shakeouts": [
    227,
@@ -87,8 +92,8 @@
   ]
  },
  "ai_mean_bps_vs_plain_ci95": [
-  -2.770291139680116,
-  8.660274449782706
+  -2.9094178564394135,
+  8.706681919643307
  ],
  "validation_at_setting": {
   "ai": {
@@ -135,7 +140,7 @@
   "params": 193,
   "threshold_x1e6": -250000
  },
- "commit": "b46594cf1688bc876a07eeee457b5ea8c6cdd617",
+ "commit": "29a4f709afa333180342e9d903c5dc73dca608da",
  "november": {
   "what": "November 2026, untouched during development. Same rules, same model, same settings as the main test. Code path: the app's Any day feature.",
   "touches": 235,
@@ -157,6 +162,11 @@
   "ai_vs_deeper_crash_bps_ci95": [
    9.044876516063635,
    19.80176225269535
-  ]
+  ],
+  "ai_vs_deeper_crash_bps_ci95_by_day": [
+   9.14243139978184,
+   21.42058576184969
+  ],
+  "crash_days": 12
  }
 }

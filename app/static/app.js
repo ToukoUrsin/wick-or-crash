@@ -70,7 +70,7 @@ function renderNumbers(n) {
     + "The volatility check sells the dip less often but loses more in crashes; no rule wins on both. The AI's results above are the exact integer math the contract runs.";
   const np_ = $("#test-nov");
   if (nv && np_) np_.textContent = "Clean check, November 2026 (not looked at until the end; same model and settings): " + nv.touches + " stop hits, " + nv.crashes + " crashes. Sold the dip: plain stop " + nv.shakeouts.plain + ", deeper stop " + nv.shakeouts.deeper_stop + ", Wick or Crash " + nv.shakeouts.ai
-    + ". In crashes vs the plain stop: deeper stop " + pct(nv.crash_bps_vs_plain.deeper_stop) + ", Wick or Crash " + pct(nv.crash_bps_vs_plain.ai) + " (" + pct(nv.ai_vs_deeper_crash_bps) + " vs deeper stop, 95% range " + pct(nv.ai_vs_deeper_crash_bps_ci95[0]) + " to " + pct(nv.ai_vs_deeper_crash_bps_ci95[1]) + ").";
+    + ". In crashes vs the plain stop: deeper stop " + pct(nv.crash_bps_vs_plain.deeper_stop) + ", Wick or Crash " + pct(nv.crash_bps_vs_plain.ai) + " (" + pct(nv.ai_vs_deeper_crash_bps) + " vs deeper stop, 95% range " + pct((nv.ai_vs_deeper_crash_bps_ci95_by_day || nv.ai_vs_deeper_crash_bps_ci95)[0]) + " to " + pct((nv.ai_vs_deeper_crash_bps_ci95_by_day || nv.ai_vs_deeper_crash_bps_ci95)[1]) + ").";
 }
 
 function renderAddr(dep) {
@@ -282,7 +282,7 @@ function renderRun(r) {
   const cbs = r.callbacks || [], lat = r.latency || {};
   const c1 = cbs.find((c) => c.strat === 1), c2 = cbs.find((c) => c.strat === 2);
   const fk = (e) => mmss(e.fill_idx - W);
-  const latTxt = (s) => lat[s] ? el("div", { class: "tx" }, "callback landed " + (lat[s].seconds <= 1 ? "about 1 s" : lat[s].seconds + " s") + " after the bar's block (" + (lat[s].callback_block - lat[s].origin_block) + " Base blocks later)") : null;
+  const latTxt = (s) => lat[s] ? el("div", { class: "lat" }, "Landed " + (lat[s].seconds <= 1 ? "about 1 s" : lat[s].seconds + " s") + " after the bar that set it off (" + (lat[s].callback_block - lat[s].origin_block) + " Base blocks).") : null;
   const filled = (c, e) => e && (!c || e.tx !== c.tx) ? txLine(BASESCAN, e.tx, "filled at the next bar") : null;
   st.append(step(e1 ? "ok" : (q1 ? "on" : ""), e1 ? "Plain stop sold at " + money(e1.price) + " (" + fk(e1) + " in), through a Reactive callback" : "Plain stop: sells at the first close under the stop",
     q1 ? txLine(REACTSCAN, q1.tx, "asked") : null, c1 ? txLine(BASESCAN, c1.tx, "callback") : (e1 ? txLine(BASESCAN, e1.tx, "sold") : null), filled(c1, e1), latTxt("1")));
