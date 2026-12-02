@@ -1,6 +1,6 @@
 # Wick or Crash
 
-A stop-loss that knows a wick from a crash: when the price hits your stop, a small neural network running inside a Reactive Network contract judges every 5-second bar and decides to sell now or wait it out. A hard floor 2% lower always sells.
+A stop-loss that knows a wick from a crash: when the price hits your stop, a small neural network running inside a Reactive Network contract judges each 5-second bar under the stop and decides to sell now or wait it out. A hard floor 2% lower always sells.
 
 **Live:** https://hk-reactive-omni-buildath.fly.dev · **Video (1:34):** https://hk-reactive-omni-buildath.fly.dev/video
 

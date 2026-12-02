@@ -129,7 +129,7 @@ cr = T["crash"]
 crash_diff = ai["d"][cr] - ds["d"][cr]
 commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() or None
 out = {
-    "what": "Stop-loss touches: first 5 s close at or under a stop set 2% below the prior 60 min high. Hard floor 2% under the stop. Horizon 60 min. Fills at the next 5 s close.",
+    "what": "Stop-loss touches: first 5 s close at or under a stop set below the prior 60 min high by a per-coin distance (BTC 1.5%, ETH 2%, BNB 2.5%, SOL/XRP/DOGE 3%). Hard floor 2% under the stop. Horizon 60 min. Fills at the next 5 s close.",
     "source": "Binance spot 1 s klines, data.binance.vision, aggregated to 5 s bars; BTC ETH SOL BNB XRP DOGE vs USDT",
     "train": "2022-01..2024-12", "validation": "2025-01..2025-12", "holdout": "2026-01..2026-10",
     "holdout_touches": int(len(T["e"])), "holdout_crashes": int(cr.sum()), "holdout_wicks": int((~cr).sum()),

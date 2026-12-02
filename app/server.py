@@ -172,6 +172,8 @@ async def api_run_post(req):
     return JSONResponse(out)
 
 async def api_status(req):
+    today = dt.date.today().isoformat()
+    if DAY["date"] != today: DAY.update(date=today, n=await runs_today_on_chain())
     return JSONResponse({"balances": await chain.balances(), "busy": BUSY["run"], "queue": len(QUEUE), "runs_today": DAY["n"]})
 
 def i8(x): return int(round(x * 1e8))

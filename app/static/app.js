@@ -255,7 +255,7 @@ async function watch(rid, fresh) {
   const tick = async () => {
     let r; try { r = await api("/api/run/" + rid); fails = 0; }
     catch (e) {
-      if (++fails > 3 || /not found|No run/.test(e.message)) { const st = $("#steps"); st.hidden = false; st.innerHTML = ""; st.append(step("bad", e.message)); const rb = $("#run-btn"); rb.disabled = false; rb.textContent = "Replay it on-chain"; return; }
+      if (++fails > 3 || /not found|No run/.test(e.message)) { const st = $("#steps"); st.hidden = false; st.innerHTML = ""; st.append(step("bad", e.message)); const rb = $("#run-btn"); rb.disabled = !S.touch; rb.textContent = "Replay it on-chain"; return; }
       S.poll = setTimeout(tick, 3000); return;
     }
     if (r.touch != null && String(r.touch) !== String(S.cur)) { await select(r.touch, true); }
@@ -341,7 +341,7 @@ async function boot() {
     e.preventDefault();
     const date = $("#d-date").value, sym = $("#d-sym").value, b = $("#d-go");
     if (!date) { $("#day-count").textContent = "Pick a day first."; $("#list").innerHTML = ""; clearPanel(); return; }
-    if (date > $("#d-date").max || date < $("#d-date").min) { $("#day-count").textContent = "Pick a day between 2 Jan 2022 and yesterday."; return; }
+    if (date > $("#d-date").max || date < $("#d-date").min) { $("#list").innerHTML = ""; clearPanel(); $("#day-count").textContent = "Pick a day between 2 Jan 2022 and yesterday."; return; }
     if (b.disabled) return;
     b.disabled = true; b.textContent = "Fetching prices…"; $("#day-count").textContent = "Downloading three days of 1-second Binance price bars and replaying them. Usually 5–30 seconds.";
     $("#list").innerHTML = "";
