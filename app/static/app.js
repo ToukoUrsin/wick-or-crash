@@ -307,7 +307,7 @@ async function boot() {
   renderNumbers(S.meta.numbers); renderAddr(S.meta.deployments);
   for (const s of S.meta.symbols) { $("#f-sym").append(el("option", { value: s, text: COIN[s] })); $("#d-sym").append(el("option", { value: s, text: COIN[s] })); }
   const y = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  $("#d-date").max = y; $("#d-date").value = "2025-10-10"; $("#d-sym").value = "SOLUSDT";
+  $("#d-date").max = y; $("#d-date").value = "2026-11-21"; $("#d-sym").value = "SOLUSDT";
   $("#f-sym").addEventListener("change", refreshSet); $("#f-kind").addEventListener("change", refreshSet);
   $("#tab-set").addEventListener("click", () => setTab("set")); $("#tab-day").addEventListener("click", () => setTab("day"));
   $("#day-form").addEventListener("submit", async (e) => {

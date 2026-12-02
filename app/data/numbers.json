@@ -135,5 +135,28 @@
   "params": 193,
   "threshold_x1e6": -250000
  },
- "commit": "b2fb5828d575cbfb8f0e6a913c0ff28f3da6a272"
+ "commit": "b46594cf1688bc876a07eeee457b5ea8c6cdd617",
+ "november": {
+  "what": "November 2026, untouched during development. Same rules, same model, same settings as the main test. Code path: the app's Any day feature.",
+  "touches": 235,
+  "crashes": 52,
+  "shakeouts": {
+   "plain": 116,
+   "ai": 51,
+   "deeper_stop": 64
+  },
+  "crash_bps_vs_plain": {
+   "ai": -70.41253568108252,
+   "deeper_stop": -84.72593355910725
+  },
+  "mean_bps_vs_plain": {
+   "ai": -2.51491904465633,
+   "deeper_stop": -7.169569022877838
+  },
+  "ai_vs_deeper_crash_bps": 14.313397878024727,
+  "ai_vs_deeper_crash_bps_ci95": [
+   9.044876516063635,
+   19.80176225269535
+  ]
+ }
 }
