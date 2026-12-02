@@ -56,6 +56,26 @@ emits Zone when price ≤ stop        crash risk > line, or floor hit?          
 
 Callbacks land on Base Sepolia in a few seconds; a full one-hour replay (721 bars) takes about 20–30 seconds.
 
+## On-chain proof (one full loop)
+
+Contracts: Desk on Base Sepolia [`0xC328cCc34D9cB6Bb3Dc42589eC257912F543927d`](https://sepolia.basescan.org/address/0xC328cCc34D9cB6Bb3Dc42589eC257912F543927d) · WickOrCrash on Reactive Lasna [`0xeAd6e5b98FDD4c0DBcb060d1273F3bd51bB7aba3`](https://lasna.reactscan.net/address/0xeAd6e5b98FDD4c0DBcb060d1273F3bd51bB7aba3).
+
+Recorded run: Solana, 31 Jan 2026 stop hit (2026 test set), replayed on 2 Dec 2026.
+
+| Step | Chain | Transaction |
+|---|---|---|
+| Replay starts, position opened | Base Sepolia | [0xb6bb2148…](https://sepolia.basescan.org/tx/0xb6bb2148111486dded630ad8e4e23bf5c1b9137290913e5d7d42b4cd3579d03b) |
+| Bars posted, `Zone` events emitted (origin) | Base Sepolia | [0xf5e5d377…](https://sepolia.basescan.org/tx/0xf5e5d377d343b545ba0f5b34f9ec20cb1a4a1407f350538fae4973626b15ef53) |
+| Plain stop: react() requests the sell | Reactive Lasna | [0x253f11b3…](https://lasna.reactscan.net/tx/0x253f11b3ba242f90793c1136341562a418f1aaf488618a4f6bee3e9975cc7959) |
+| Plain stop sold (callback) | Base Sepolia | [0xe324e8d6…](https://sepolia.basescan.org/tx/0xe324e8d6e80c769069a62a87ce5784c912ebc6c0efd05deffff6b02a3c3cec5b) |
+| Bar 6: the model's score (−0.247) crosses the sell line (−0.25), react() requests the sell | Reactive Lasna | [0xfa3e52ac…](https://lasna.reactscan.net/tx/0xfa3e52ac33408226b97320b6d1fdd88247ac9a648246c3a5ddbe5184bfbedd9c) |
+| AI stop sold (callback) | Base Sepolia | [0x40d50840…](https://sepolia.basescan.org/tx/0x40d50840c96ac0815870186b32b3c448a1a4fac20c9061771bc4a20107df6249) |
+| Replay closed | Base Sepolia | [0x2fac7ef3…](https://sepolia.basescan.org/tx/0x2fac7ef3925ceb14758c4c47fa91a6a1092a447c479c4eeb4bb1fa8195b3edee) |
+
+The Reactscan page of each Lasna transaction shows the callback chain (requested, relayed, sent, included, confirmed). Every run started from the live page lists its own transactions the same way.
+
+Dependencies: [reactive-lib-omni](https://github.com/Reactive-Network/reactive-lib-omni) and forge-std (git submodules). Everything else was written during the buildathon.
+
 ## What is real, simulated, synthetic
 
 - **Real:** all prices and volumes (Binance spot 1 s klines from data.binance.vision); the contracts, events and callbacks on Base Sepolia and Reactive Lasna testnets.
