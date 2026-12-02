@@ -12,7 +12,8 @@ from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware
 from wick.twin import IntModel
 from wick import replay as RP
-from wick.chain import Chain, run_id_from, decode_decision, decode_exit, decode_req, T_DEC, T_REQ, T_EXIT
+from wick.chain import Chain, run_id_from, decode_decision, decode_exit, decode_req, decode_cb, T_DEC, T_REQ, T_EXIT, T_CB, T_RUN, T_END, T_ZONE
+from eth_abi import decode as abi_decode
 
 HERE = Path(__file__).parent
 DATA = HERE / "data"
@@ -35,7 +36,7 @@ RECORDED = json.loads((DATA / "runs.json").read_text()) if (DATA / "runs.json").
 RUNS = OrderedDict((r["id"], r) for r in RECORDED)
 QUEUE = deque(); BUSY = {"run": None}
 IP_HITS = defaultdict(deque); DAY = {"date": None, "n": 0}
-MAX_PER_IP_HOUR, MAX_PER_DAY = 4, 60
+MAX_PER_IP_HOUR, MAX_PER_DAY = 6, 60
 DAYS = OrderedDict()
 
 def client_ip(req):
@@ -114,15 +115,28 @@ async def api_day(req):
 
 def run_public(r, brief=False):
     keys = ["id", "touch", "sym", "t", "state", "error", "run_id", "created", "finished", "queue", "start_tx", "end_tx", "pushes", "bars_posted",
-            "decisions", "requests", "exits", "expected", "recorded"]
+            "decisions", "requests", "exits", "callbacks", "latency", "expected", "recorded", "from_chain"]
     out = {k: r.get(k) for k in keys}
     if brief:
         out.pop("decisions", None); out["n_decisions"] = len(r.get("decisions") or [])
         out.pop("pushes", None)
     return out
 
+def by_chain_id(n):
+    for r in RUNS.values():
+        if r.get("run_id") == n: return r
+    return None
+
 async def api_run_get(req):
-    r = RUNS.get(req.path_params["rid"])
+    rid = req.path_params["rid"]
+    r = RUNS.get(rid)
+    if not r and rid.startswith("c") and rid[1:].isdigit():
+        n = int(rid[1:])
+        r = by_chain_id(n)
+        if not r:
+            try: r = await from_chain(n)
+            except Exception as e: return JSONResponse({"error": "Could not read run " + str(n) + " from the chain: " + str(e)[:120]}, 502)
+            if not r: return JSONResponse({"error": "No run " + str(n) + " on the Desk contract"}, 404)
     if not r: return JSONResponse({"error": "not found"}, 404)
     out = run_public(r)
     out["queue"] = list(QUEUE).index(r["id"]) + 1 if r["id"] in QUEUE else 0
@@ -137,21 +151,22 @@ async def api_run_post(req):
     if not chain.acct: return JSONResponse({"error": "On-chain runs are off on this server"}, 503)
     ip = client_ip(req); now = time.time(); hits = IP_HITS[ip]
     while hits and now - hits[0] > 3600: hits.popleft()
-    if len(hits) >= MAX_PER_IP_HOUR: return JSONResponse({"error": "That is 4 on-chain runs from you this hour. Recorded runs are below."}, 429)
+    if len(hits) >= MAX_PER_IP_HOUR: return JSONResponse({"error": f"That is {MAX_PER_IP_HOUR} on-chain runs from your network this hour. Try again within the hour."}, 429)
     today = dt.date.today().isoformat()
     if DAY["date"] != today: DAY.update(date=today, n=0)
-    if DAY["n"] >= MAX_PER_DAY: return JSONResponse({"error": "Today's testnet budget is used up. Recorded runs are below."}, 429)
+    if DAY["n"] >= MAX_PER_DAY: return JSONResponse({"error": "Today's testnet budget is used up. Try again tomorrow (UTC)."}, 429)
     if len(QUEUE) >= 5: return JSONResponse({"error": "Five runs are already waiting. Try again in a few minutes."}, 429)
     bal = await chain.balances()
     if bal.get("reactive_react", 0) < 1.0 or bal.get("operator_eth", 0) < 0.005:
-        return JSONResponse({"error": "The testnet wallets are low. Recorded runs are below.", "balances": bal}, 503)
+        return JSONResponse({"error": "The testnet wallets are low, so new runs are paused.", "balances": bal}, 503)
     hits.append(now); DAY["n"] += 1
     rid = uuid.uuid4().hex[:10]
     RUNS[rid] = r = dict(id=rid, touch=p["id"], sym=p["sym"], t=p["t"], state="queued", created=now, pushes=[], decisions=[], requests=[], exits=[],
                          bars_posted=0, expected={k: p.get(k) for k in ["plain_k", "ai_k", "ai_why"]})
     while len(RUNS) > 200: RUNS.popitem(last=False)
     QUEUE.append(rid)
-    return JSONResponse(run_public(r))
+    out = run_public(r); out["queue"] = len(QUEUE) - 1 + (1 if BUSY["run"] else 0)
+    return JSONResponse(out)
 
 async def api_status(req):
     return JSONResponse({"balances": await chain.balances(), "busy": BUSY["run"], "queue": len(QUEUE), "runs_today": DAY["n"]})
@@ -165,12 +180,71 @@ async def poll_logs(r):
         dec = await chain.logs("lasna", r["lasna_from"], lb, REACTIVE, [T_DEC, rid_topic])
         req = await chain.logs("lasna", r["lasna_from"], lb, REACTIVE, [T_REQ, rid_topic])
         ex = await chain.logs("base", r["base_from"], bb, DESK, [T_EXIT, rid_topic])
+        cb = await chain.logs("base", r["base_from"], bb, DESK, [T_CB, rid_topic])
         W = RP.W
+        r["callbacks"] = [dict(d, k=d["idx"] - W) for d in map(decode_cb, cb)]
+        await add_latency(r)
         r["decisions"] = [dict(d, k=d["idx"] - W) for d in map(decode_decision, dec)]
         r["requests"] = [dict(d, k=d["idx"] - W) for d in map(decode_req, req)]
         r["exits"] = [dict(d, k=d["idx"] - W) for d in map(decode_exit, ex)]
     except Exception as e:
         r["log_error"] = str(e)[:200]
+
+PUSH_BLOCK = {}
+async def add_latency(r):
+    """Seconds from the Base block whose bar triggered a callback to the block where the callback landed."""
+    lat = r.setdefault("latency", {})
+    for c in r.get("callbacks") or []:
+        key = str(c["strat"])
+        if key in lat: continue
+        k = c["idx"] - RP.W
+        origin = r.get("zone_tx", {}).get(c["idx"])
+        if not origin:
+            push = next((p for p in r.get("pushes") or [] if p["from_k"] <= k < p["from_k"] + p["n"]), None)
+            origin = push and push["tx"]
+        if not origin: continue
+        if origin not in PUSH_BLOCK:
+            rc = await chain.receipt(origin, timeout=20)
+            PUSH_BLOCK[origin] = int(rc["blockNumber"], 16)
+        b0, b1 = PUSH_BLOCK[origin], c["block"]
+        t0, t1 = await chain.block_ts("base", b0), await chain.block_ts("base", b1)
+        lat[key] = dict(origin_tx=origin, origin_block=b0, callback_tx=c["tx"], callback_block=b1, seconds=t1 - t0)
+
+async def from_chain(n):
+    """Rebuild a finished run from its on-chain events (after a server restart, or for any run id)."""
+    t1 = "0x" + n.to_bytes(32, "big").hex()
+    started, exits, cbs, ended = await asyncio.gather(*(chain.scout_logs(DESK, t, t1) for t in (T_RUN, T_EXIT, T_CB, T_END)))
+    if not started: return None
+    s = started[0]
+    sym_b, t0, stop, floor_, arm = abi_decode(["bytes32", "uint64", "int256", "int256", "uint32"], bytes.fromhex(s["data"][2:]))
+    sym = sym_b.rstrip(b"\0").decode()
+    g = gallery()
+    touch = next((m["id"] for m in g["meta"] if m["sym"] == sym and int(m["t"]) == int(t0)), None)
+    ts0 = int(s["timeStamp"], 16)
+    ts1 = int(ended[0]["timeStamp"], 16) if ended else ts0 + 600
+    W = RP.W
+    r = dict(id="c" + str(n), run_id=n, touch=touch, sym=sym, t=int(t0), state="done" if ended else "replaying", created=ts0, finished=ts1 if ended else None,
+             start_tx=s["transactionHash"], end_tx=ended[0]["transactionHash"] if ended else None, pushes=[], from_chain=True,
+             exits=[dict(d, k=d["idx"] - W) for d in map(decode_exit, exits)], callbacks=[dict(d, k=d["idx"] - W) for d in map(decode_cb, cbs)])
+    if ended:
+        last_idx, = abi_decode(["uint256"], bytes.fromhex(ended[0]["data"][2:66]))
+        r["bars_posted"] = int(last_idx) - W + 1
+    lf = await chain.lasna_block_at(ts0 - 5); lt = await chain.lasna_block_at(ts1 + 90)
+    dec = await chain.logs("lasna", lf, lt, REACTIVE, [T_DEC, t1])
+    req = await chain.logs("lasna", lf, lt, REACTIVE, [T_REQ, t1])
+    r["decisions"] = [dict(d, k=d["idx"] - W) for d in map(decode_decision, dec)]
+    r["requests"] = [dict(d, k=d["idx"] - W) for d in map(decode_req, req)]
+    r["zone_tx"] = {}
+    for c in r["callbacks"]:
+        z = await chain.scout_logs(DESK, T_ZONE, t1, "0x" + c["idx"].to_bytes(32, "big").hex())
+        if z: r["zone_tx"][c["idx"]] = z[0]["transactionHash"]; PUSH_BLOCK[z[0]["transactionHash"]] = int(z[0]["blockNumber"], 16)
+    await add_latency(r)
+    p = touch_payload(touch) if touch is not None else None
+    r["expected"] = {k: p.get(k) for k in ["plain_k", "ai_k", "ai_why"]} if p else None
+    if ended:
+        RUNS[r["id"]] = r
+        while len(RUNS) > 200: RUNS.popitem(last=False)
+    return r
 
 async def do_run(r):
     p = touch_payload(r["touch"])
@@ -211,6 +285,7 @@ async def do_run(r):
         need_ai = r["expected"]["ai_k"] is not None
         if any(e["strat"] == 1 for e in r["exits"]) and (not need_ai or any(e["strat"] == 2 for e in r["exits"])): break
         await asyncio.sleep(2)
+    await add_latency(r)
     r["state"] = "done"; r["finished"] = time.time()
 
 async def worker():

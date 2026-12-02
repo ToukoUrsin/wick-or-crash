@@ -68,5 +68,12 @@ res = {
 _d = (bps(ai, pl) - bps(dp, pl))[cr]; _rng = np.random.default_rng(11)
 _b = [_rng.choice(_d, len(_d)).mean() for _ in range(5000)]
 res["ai_vs_deeper_crash_bps_ci95"] = [float(np.percentile(_b, 2.5)), float(np.percentile(_b, 97.5))]
+# same, resampling whole UTC days (stop hits on one day move together)
+_days = (np.array([x["t"] for x in rows]) // 86400).astype(np.int64)[cr]
+_u, _inv = np.unique(_days, return_inverse=True)
+_s = np.bincount(_inv, weights=_d, minlength=len(_u)); _c = np.bincount(_inv, minlength=len(_u))
+_bd = [(lambda j: _s[j].sum() / _c[j].sum())(_rng.integers(0, len(_u), len(_u))) for _ in range(5000)]
+res["ai_vs_deeper_crash_bps_ci95_by_day"] = [float(np.percentile(_bd, 2.5)), float(np.percentile(_bd, 97.5))]
+res["crash_days"] = int(len(_u))
 json.dump(res, open(OUT, "w"), indent=1)
 print(json.dumps(res, indent=1))

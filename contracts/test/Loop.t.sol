@@ -79,9 +79,51 @@ contract LoopTest is Test {
         (uint32 plainIdx, int256 plainPx, uint32 aiIdx, int256 aiPx,, uint8 why) = desk.exits(id);
         assertEq(plainIdx, 13);
         assertEq(plainPx, 97.5e8); // filled at the next bar's close
+        assertEq(aiIdx, 0);         // the floor bar is the last one posted: the AI exit waits for the next bar
+        (bool set, uint32 pIdx,,) = desk.pending(id, 2);
+        assertTrue(set); assertEq(pIdx, 15);
+        int256[] memory nx = new int256[](1);
+        nx[0] = 96.4e8;
+        desk.push(id, _bars(nx));
+        (,, aiIdx, aiPx,, why) = desk.exits(id);
         assertEq(aiIdx, 15);
-        assertEq(aiPx, 95.9e8);
+        assertEq(aiPx, 96.4e8);     // filled at the close of the bar after the decision
         assertEq(why, 3);
+    }
+
+    function test_pendingFillsAtLastBarOnEnd() public {
+        int256[] memory warm = new int256[](12);
+        for (uint256 i; i < 12; ++i) warm[i] = 100e8;
+        uint256 id = desk.startRun("ETHUSDT", 1, 98e8, 96e8, 0, 1e8, 1e8, 1e5, 1e5, warm, warm);
+        vm.recordLogs();
+        int256[] memory cs = new int256[](1);
+        cs[0] = 97e8;
+        desk.push(id, _bars(cs));
+        _deliverZones();
+        _relayCallbacks(0);
+        (uint32 plainIdx,,,,,) = desk.exits(id);
+        assertEq(plainIdx, 0);
+        desk.endRun(id);
+        int256 plainPx;
+        (plainIdx, plainPx,,,,) = desk.exits(id);
+        assertEq(plainIdx, 12);
+        assertEq(plainPx, 97e8);
+    }
+
+    function test_secondCallbackIgnored() public {
+        int256[] memory warm = new int256[](12);
+        for (uint256 i; i < 12; ++i) warm[i] = 100e8;
+        uint256 id = desk.startRun("ETHUSDT", 1, 98e8, 96e8, 0, 1e8, 1e8, 1e5, 1e5, warm, warm);
+        int256[] memory cs = new int256[](2);
+        cs[0] = 97e8; cs[1] = 97.2e8;
+        desk.push(id, _bars(cs));
+        vm.startPrank(proxy);
+        desk.exit(address(rc), id, 1, 12, 0, 1);
+        desk.exit(address(rc), id, 1, 13, 0, 1);
+        vm.stopPrank();
+        (uint32 plainIdx, int256 plainPx,,,,) = desk.exits(id);
+        assertEq(plainIdx, 12);
+        assertEq(plainPx, 97.2e8);
     }
 
     function test_rejectsStrangers() public {

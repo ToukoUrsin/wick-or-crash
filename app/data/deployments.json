@@ -1,16 +1,21 @@
 {
  "baseSepolia": {
   "chainId": 84532,
-  "Desk": "0xC328cCc34D9cB6Bb3Dc42589eC257912F543927d",
-  "deployTx": "0x132d265285bec5cb3704e2baf23aea5a5be332f0bc17ea801c60fb64bb3b0acf",
+  "Desk": "0xD6701e9fC0B04D009E6499E8DA03dce3DD1b1a88",
+  "deployTx": "0x9f696b8e92acee537520fd0e6e7e95816a1cce01e93ab5d081609aa7b976f565",
   "callbackProxy": "0x476F44b11F5C942c58f4c8E3d0300E5710743585"
  },
  "lasna": {
   "chainId": 5318007,
-  "WickOrCrash": "0xeAd6e5b98FDD4c0DBcb060d1273F3bd51bB7aba3",
-  "deployTx": "0x1ef453975bc215e35c93c0145dc4b9a57a4e810b9bd72ff126906eb4ff39f24c",
+  "WickOrCrash": "0xC328cCc34D9cB6Bb3Dc42589eC257912F543927d",
+  "deployTx": "0x25116b96a3bb6fb4818c453d9ba8662386297c5b9b8b7d362f6af86aff67f20f",
   "system": "0x8888888888888888888888888888888888888888"
  },
  "model": "v1",
- "deployedAt": "2026-12-02T01:13:19.434Z"
+ "deployedAt": "2026-12-02T02:53:47.765Z",
+ "previous": {
+  "note": "v1 contracts (2026-12-02 01:13 UTC) filled the AI exit on the decision bar when the callback beat the next bar; replaced",
+  "Desk": "0xC328cCc34D9cB6Bb3Dc42589eC257912F543927d",
+  "WickOrCrash": "0xeAd6e5b98FDD4c0DBcb060d1273F3bd51bB7aba3"
+ }
 }

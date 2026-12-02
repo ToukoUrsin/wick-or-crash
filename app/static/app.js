@@ -26,7 +26,7 @@ async function api(path, opts) {
 function story(m) {
   if (m.ai_k == null) return m.crash ? "AI held through a crash" : (m.plain_shakeout ? "Plain stop sold the dip, AI held" : "AI held, price kept falling");
   if (m.ai_why === "floor") return "AI held to the floor, then sold";
-  return m.crash ? "AI sold " + mmss(m.ai_k) + " in, before the crash" : "AI sold " + mmss(m.ai_k) + " in";
+  return "AI sold " + mmss(m.ai_k + 1) + " in";
 }
 
 // ---------- numbers ----------
@@ -35,9 +35,9 @@ function renderNumbers(n) {
   $("#proof").innerHTML = "";
   const nv = n.november;
   $("#proof").append(
-    "On ", el("b", { text: n.holdout_touches + " stop hits in 2026" }), " the model never trained on, a plain stop sold the dip and saw the price recover ",
+    "On ", el("b", { text: n.holdout_touches + " stop hits in 2026" }), " held out from training, a plain stop sold the dip and saw the price recover ",
     el("b", { text: pl.shakeouts + " times" }), ". This one: ", el("b", { text: String(ai.shakeouts) }), ". The price of waiting: in the " + n.holdout_crashes + " crashes it sold " + pctAbs(-ai.crash_bps_vs_plain) + " lower than the plain stop, still ",
-    el("b", { text: pctAbs(cmp.crash_bps_mean) + " better" }), " than the simple fix, a stop 1% deeper. ",
+    el("b", { text: pctAbs(cmp.crash_bps_mean) + " better" }), " than the simple fix, a stop 1% deeper (which sold the dip " + ds.shakeouts + " times). ",
     nv ? "November 2026, checked last: " : "", nv ? el("b", { text: nv.shakeouts.ai + " dip sells vs " + nv.shakeouts.plain }) : "", nv ? ". " : "",
     el("span", { class: "src", text: "Binance spot prices, 6 coins. Details below." }));
   $("#test-lede").textContent = "Every time one of six coins closed 2% under its highest price of the last hour, that is a stop hit. "
@@ -65,7 +65,8 @@ function renderNumbers(n) {
   t.append(tb);
   $("#test-protocol").textContent = "How to read it: \"sold the dip\" means the rule sold, and an hour after the stop hit the price was back above its sale price. "
     + "Each rule's setting was picked on 2025 data alone so it sells the dip about half as often as the plain stop; then all were run once on 2026. "
-    + "The model learned from 2022–2024. AI vs deeper stop in crashes: " + pct(cmp.crash_bps_mean) + " (95% range " + pct(cmp.crash_bps_ci95[0]) + " to " + pct(cmp.crash_bps_ci95[1]) + "). "
+    + "The model learned from 2022–2024. While building, three model versions were also compared on 2026 (the shipped one was the best on 2025), so November 2026 was kept untouched as a clean check. "
+    + "AI vs deeper stop in crashes: " + pct(cmp.crash_bps_mean) + " (95% range " + pct((cmp.crash_bps_ci95_by_day || cmp.crash_bps_ci95)[0]) + " to " + pct((cmp.crash_bps_ci95_by_day || cmp.crash_bps_ci95)[1]) + (cmp.crash_bps_ci95_by_day ? ", resampling whole days because crashes cluster" : "") + "). "
     + "The volatility check sells the dip less often but loses more in crashes; no rule wins on both. The AI's results above are the exact integer math the contract runs.";
   const np_ = $("#test-nov");
   if (nv && np_) np_.textContent = "Clean check, November 2026 (not looked at until the end; same model and settings): " + nv.touches + " stop hits, " + nv.crashes + " crashes. Sold the dip: plain stop " + nv.shakeouts.plain + ", deeper stop " + nv.shakeouts.deeper_stop + ", Wick or Crash " + nv.shakeouts.ai
@@ -215,7 +216,7 @@ async function select(id, push) {
   const rb = $("#run-btn"); rb.disabled = p.plain_k == null; rb.textContent = "Replay it on-chain";
   const rec = (S.meta.runs || []).filter((r) => String(r.touch) === String(id) && r.state === "done").pop();
   $("#run-note").innerHTML = "";
-  $("#run-note").append("Sends these real bars to a contract on Base Sepolia. The Reactive Network contract judges each one and sells through a callback. Test networks; fills are simulated at the replayed price.");
+  $("#run-note").append("Sends these real bars to a contract on Base Sepolia. The Reactive Network contract judges each one and sells through a callback. Takes 1–3 minutes. Test networks; fills are simulated at the replayed price.");
   if (rec) { const a = el("a", { href: "#" }, "See the recorded run"); a.addEventListener("click", (e) => { e.preventDefault(); watch(rec.id); }); $("#run-note").append(" ", a, "."); }
 }
 function showErr(msg) { $("#p-title").textContent = "Could not load that one"; $("#p-sub").textContent = msg; $("#chart").innerHTML = ""; $("#risk").innerHTML = ""; $("#results").innerHTML = ""; $("#p-verdict").textContent = ""; $("#p-verdict").className = "verdict"; }
@@ -227,7 +228,7 @@ async function startRun() {
   S.busy = true; const rb = $("#run-btn"); rb.disabled = true; rb.textContent = "Sending…";
   try {
     const r = await api("/api/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ touch: S.touch.id }) });
-    watch(r.id);
+    watch(r.id, true);
   } catch (e) {
     const st = $("#steps"); st.hidden = false; st.innerHTML = "";
     st.append(step("bad", e.message, null));
@@ -236,12 +237,22 @@ async function startRun() {
 }
 function step(state, title, ...extra) { return el("li", { class: state }, el("span", { class: "st", "aria-hidden": "true" }), el("div", {}, title, ...extra.filter(Boolean))); }
 function txLine(base, h, label) { if (!h) return null; return el("div", { class: "tx" }, (label ? label + " " : ""), link(base + "/tx/" + h, short(h))); }
-async function watch(rid) {
+function runUrl(r) {
+  const u = new URLSearchParams({ t: String(S.cur) }); u.set("run", r.run_id ? "c" + r.run_id : r.id);
+  return "?" + u.toString();
+}
+async function watch(rid, fresh) {
   stopPoll();
+  let fails = 0;
   const tick = async () => {
-    let r; try { r = await api("/api/run/" + rid); } catch (e) { S.poll = setTimeout(tick, 3000); return; }
-    if (String(r.touch) !== String(S.cur)) { await select(r.touch, true); }
+    let r; try { r = await api("/api/run/" + rid); fails = 0; }
+    catch (e) {
+      if (++fails > 3 || /not found|No run/.test(e.message)) { const st = $("#steps"); st.hidden = false; st.innerHTML = ""; st.append(step("bad", e.message)); const rb = $("#run-btn"); rb.disabled = false; rb.textContent = "Replay it on-chain"; return; }
+      S.poll = setTimeout(tick, 3000); return;
+    }
+    if (r.touch != null && String(r.touch) !== String(S.cur)) { await select(r.touch, true); }
     S.run = r; renderRun(r);
+    const want = runUrl(r); if (location.search !== want) history.replaceState({ t: String(S.cur), run: r.run_id ? "c" + r.run_id : r.id }, "", want);
     if (r.state !== "done" && r.state !== "failed") S.poll = setTimeout(tick, 1500);
     else { const rb = $("#run-btn"); rb.disabled = false; rb.textContent = "Replay it again"; }
   };
@@ -253,7 +264,8 @@ function renderRun(r) {
   const n = p.close.length - W, posted = r.bars_posted || 0;
   const nl = document.getElementById("nowline");
   if (r.recorded) st.append(step("ok", "Recorded run from " + new Date(r.created * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC. Every link below is the real transaction."));
-  if (r.state === "queued") st.append(step("on", "Waiting in line" + (r.queue ? " (" + r.queue + " ahead)" : "") + "…"));
+  if (r.from_chain) st.append(step("ok", "Run " + r.run_id + ", read back from the chain" + (r.created ? " (" + new Date(r.created * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC)" : "") + ". Every link below is the real transaction."));
+  if (r.state === "queued") st.append(step("on", "Waiting in line" + (r.queue ? " behind " + r.queue + " run" + (r.queue > 1 ? "s" : "") + ", 1–3 minutes each" : "") + "…"));
   st.append(step(r.start_tx ? "ok" : (r.state === "starting" ? "on" : ""), "Start the replay on Base Sepolia", txLine(BASESCAN, r.start_tx)));
   const pushes = r.pushes || [];
   st.append(step(posted >= n ? "ok" : (r.state === "replaying" ? "on" : ""), "Post the real 5-second bars: " + posted + " of " + n,
@@ -267,14 +279,19 @@ function renderRun(r) {
   const ex = r.exits || [], rq = r.requests || [];
   const e1 = ex.find((e) => e.strat === 1), e2 = ex.find((e) => e.strat === 2);
   const q1 = rq.find((e) => e.strat === 1), q2 = rq.find((e) => e.strat === 2);
-  st.append(step(e1 ? "ok" : (q1 ? "on" : ""), e1 ? "Plain stop sold at " + money(e1.price) + " (" + mmss(e1.k + 1) + " in), through a Reactive callback" : "Plain stop: sells at the first close under the stop",
-    q1 ? txLine(REACTSCAN, q1.tx, "asked") : null, e1 ? txLine(BASESCAN, e1.tx, "sold") : null));
+  const cbs = r.callbacks || [], lat = r.latency || {};
+  const c1 = cbs.find((c) => c.strat === 1), c2 = cbs.find((c) => c.strat === 2);
+  const fk = (e) => mmss(e.fill_idx - W);
+  const latTxt = (s) => lat[s] ? el("div", { class: "tx" }, "callback landed " + (lat[s].seconds <= 1 ? "about 1 s" : lat[s].seconds + " s") + " after the bar's block (" + (lat[s].callback_block - lat[s].origin_block) + " Base blocks later)") : null;
+  const filled = (c, e) => e && (!c || e.tx !== c.tx) ? txLine(BASESCAN, e.tx, "filled at the next bar") : null;
+  st.append(step(e1 ? "ok" : (q1 ? "on" : ""), e1 ? "Plain stop sold at " + money(e1.price) + " (" + fk(e1) + " in), through a Reactive callback" : "Plain stop: sells at the first close under the stop",
+    q1 ? txLine(REACTSCAN, q1.tx, "asked") : null, c1 ? txLine(BASESCAN, c1.tx, "callback") : (e1 ? txLine(BASESCAN, e1.tx, "sold") : null), filled(c1, e1), latTxt("1")));
   const wantAi = r.expected && r.expected.ai_k != null;
   let aiTitle, aiState;
-  if (e2) { aiTitle = (e2.why === 3 ? "AI stop sold at the floor, " : "AI stop sold, the model said crash, ") + money(e2.price) + " (" + mmss(e2.k + 1) + " in)"; aiState = "ok"; }
+  if (e2) { aiTitle = (e2.why === 3 ? "AI stop sold at the floor, " : "AI stop sold, the model said crash, ") + money(e2.price) + " (" + fk(e2) + " in)"; aiState = "ok"; }
   else if (r.state === "done") { aiTitle = wantAi ? "AI stop: no sale arrived within 45 s" : "AI stop held: no bar looked like a crash"; aiState = wantAi ? "bad" : "ok"; }
   else { aiTitle = "AI stop: sells only when the crash risk goes over the line"; aiState = q2 ? "on" : ""; }
-  st.append(step(aiState, aiTitle, q2 ? txLine(REACTSCAN, q2.tx, "asked") : null, e2 ? txLine(BASESCAN, e2.tx, "sold") : null));
+  st.append(step(aiState, aiTitle, q2 ? txLine(REACTSCAN, q2.tx, "asked") : null, c2 ? txLine(BASESCAN, c2.tx, "callback") : (e2 ? txLine(BASESCAN, e2.tx, "sold") : null), filled(c2, e2), latTxt("2")));
   if (r.end_tx) st.append(step("ok", "Replay closed", txLine(BASESCAN, r.end_tx)));
   if (r.state === "failed") st.append(step("bad", "The run stopped: " + (r.error || "unknown error")));
   // move the "now" line across the chart while bars are posted
@@ -316,19 +333,31 @@ async function boot() {
     if (!date) { $("#day-count").textContent = "Pick a day first."; return; }
     if (date > $("#d-date").max || date < $("#d-date").min) { $("#day-count").textContent = "Pick a day between 2 Jan 2022 and yesterday."; return; }
     if (b.disabled) return;
-    b.disabled = true; b.textContent = "Fetching trades…"; $("#day-count").textContent = "Downloading a day of 1-second trades from Binance and replaying them. About 10 seconds.";
+    b.disabled = true; b.textContent = "Fetching prices…"; $("#day-count").textContent = "Downloading three days of 1-second Binance price bars and replaying them. Usually 5–30 seconds.";
     $("#list").innerHTML = "";
     try { const r = await loadDay(sym, date); if (r.touches.length) select(r.touches[r.touches.length - 1].id, true); }
     catch (err) { $("#day-count").textContent = err.message; }
     finally { b.disabled = false; b.textContent = "Find stop hits"; }
   });
   $("#run-btn").addEventListener("click", startRun);
-  window.addEventListener("popstate", (e) => { const t = (e.state && e.state.t) || new URLSearchParams(location.search).get("t"); if (t) select(t, false); });
+  window.addEventListener("popstate", async (e) => { const q = new URLSearchParams(location.search); const t = (e.state && e.state.t) || q.get("t"); if (t) { await openTouch(t); const run = q.get("run"); if (run) watch(run); } });
   let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (S.touch) { drawChart(S.touch); if (S.run) renderRun(S.run); } }, 120); });
   refreshSet();
-  const q = new URLSearchParams(location.search).get("t");
+  const qs = new URLSearchParams(location.search), q = qs.get("t"), run = qs.get("run");
   const first = q || (S.meta.gallery.find((m) => m.id === 471) ? 471 : S.meta.gallery[0].id);
-  history.replaceState({ t: String(first) }, "", "?t=" + encodeURIComponent(first));
-  select(first, false);
+  if (!run) history.replaceState({ t: String(first) }, "", "?t=" + encodeURIComponent(first));
+  await openTouch(first);
+  if (run) watch(run);
+}
+// Open a stop hit from a link; an Any-day id ("SOL:2026-11-21:3") brings back that day's tab and list.
+async function openTouch(id) {
+  const s = String(id);
+  if (s.includes(":")) {
+    const [sym, date] = s.split(":");
+    setTab("day"); $("#d-sym").value = sym; $("#d-date").value = date;
+    $("#day-count").textContent = "Fetching " + date + " again…";
+    try { await loadDay(sym, date); } catch (e) { $("#day-count").textContent = e.message; }
+  } else setTab("set");
+  await select(id, false);
 }
 boot();

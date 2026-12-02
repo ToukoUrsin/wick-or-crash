@@ -17,6 +17,9 @@ T_EXIT = topic("Exit(uint256,uint8,uint256,uint256,int256,int256,uint8)")
 T_END = topic("RunEnded(uint256,uint256,int256,int256,int256)")
 T_DEC = topic("Decision(uint256,uint256,int256,bool,int256[10])")
 T_REQ = topic("ExitRequested(uint256,uint8,uint256,int256,uint8)")
+T_CB = topic("Callback(uint256,uint8,uint256)")
+T_ZONE_ = T_ZONE
+BLOCKSCOUT = os.environ.get("BLOCKSCOUT", "https://base-sepolia.blockscout.com/api")
 
 class Rpc:
     def __init__(self, url):
@@ -77,6 +80,27 @@ class Chain:
         raise TimeoutError(h)
 
     async def base_block(self): return int(await self.base("eth_blockNumber"), 16)
+    async def block_ts(self, which, n):
+        rpc = self.base if which == "base" else self.lasna
+        return int((await rpc("eth_getBlockByNumber", hex(n), False))["timestamp"], 16)
+    async def lasna_block_at(self, ts):
+        """Lasna block at or just before unix time ts (blocks are ~1 s apart; a few probes)."""
+        hi = await self.lasna_block(); hts = await self.block_ts("lasna", hi)
+        n = max(0, hi - int((hts - ts) / 1.08))
+        for _ in range(6):
+            t = await self.block_ts("lasna", n)
+            if abs(t - ts) <= 3: break
+            n = max(0, n - int((t - ts) / 1.08))
+        return n
+    async def scout_logs(self, address, topic0, topic1, topic2=None):
+        """Base Sepolia logs over all blocks through Blockscout (the public RPC caps ranges at a few hundred blocks)."""
+        q = {"module": "logs", "action": "getLogs", "fromBlock": 0, "toBlock": "latest", "address": address,
+             "topic0": topic0, "topic1": topic1, "topic0_1_opr": "and"}
+        if topic2: q.update(topic2=topic2, topic0_2_opr="and", topic1_2_opr="and")
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.get(BLOCKSCOUT, params=q)
+        j = r.json()
+        return [dict(l, topics=[t for t in l["topics"] if t]) for l in (j.get("result") or [])] if isinstance(j.get("result"), list) else []
     async def lasna_block(self): return int(await self.lasna("eth_blockNumber"), 16)
 
     async def logs(self, which, frm, to, address, topics):
@@ -112,6 +136,10 @@ def decode_decision(l):
 def decode_exit(l):
     dec, fill, price, score, why = decode(["uint256", "uint256", "int256", "int256", "uint8"], bytes.fromhex(l["data"][2:]))
     return dict(strat=int(l["topics"][2], 16), idx=dec, fill_idx=fill, price=price / 1e8, score=score, why=why, tx=l["transactionHash"], block=int(l["blockNumber"], 16))
+
+def decode_cb(l):
+    (idx,) = decode(["uint256"], bytes.fromhex(l["data"][2:]))
+    return dict(strat=int(l["topics"][2], 16), idx=idx, tx=l["transactionHash"], block=int(l["blockNumber"], 16))
 
 def decode_req(l):
     idx, score, why = decode(["uint256", "int256", "uint8"], bytes.fromhex(l["data"][2:]))

@@ -117,7 +117,14 @@ for name, (fn, _) in RULES.items():
 def boot(x, n=5000):
     b = [rng.choice(x, len(x)).mean() for _ in range(n)]
     return [float(np.percentile(b, 2.5)), float(np.percentile(b, 97.5))]
+def boot_days(x, days, n=5000):
+    """Bootstrap that resamples whole UTC days: stop hits on the same day (often several coins in one sell-off) move together."""
+    u, inv = np.unique(days, return_inverse=True)
+    s = np.bincount(inv, weights=x, minlength=len(u)); c = np.bincount(inv, minlength=len(u))
+    b = [(lambda j: s[j].sum() / c[j].sum())(rng.integers(0, len(u), len(u))) for _ in range(n)]
+    return [float(np.percentile(b, 2.5)), float(np.percentile(b, 97.5))]
 ai, ds = res["ai"], res["deeper_stop"]
+DAYS_T = (T["e"].t_touch.to_numpy() // 86400).astype(np.int64)
 cr = T["crash"]
 crash_diff = ai["d"][cr] - ds["d"][cr]
 commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() or None
@@ -130,6 +137,7 @@ out = {
     "settings": {"ai_threshold_logit_x1e6": chosen["ai"], "deeper_stop_extra_drop_x1e6": chosen["deeper_stop"], "confirm_bars": chosen["confirm"], "vol_at_touch_x1e6": chosen["vol_at_touch"], "val_target_shakeout_rate": float(target)},
     "holdout": {k: stats(v) for k, v in res.items()},
     "ai_vs_deeper_stop": {"crash_bps_mean": float(crash_diff.mean()), "crash_bps_ci95": boot(crash_diff),
+                          "crash_bps_ci95_by_day": boot_days(crash_diff, DAYS_T[cr]), "crash_days": int(len(np.unique(DAYS_T[cr]))),
                           "all_bps_mean": float((ai["d"] - ds["d"]).mean()), "all_bps_ci95": boot(ai["d"] - ds["d"]),
                           "shakeouts": [int(ai["shake"].sum()), int(ds["shake"].sum())]},
     "ai_mean_bps_vs_plain_ci95": boot(ai["d"]),

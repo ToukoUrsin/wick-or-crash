@@ -9,7 +9,8 @@ import { IPayable } from "reactive-lib/interfaces/IPayable.sol";
 /// closes at or under the stop, the desk emits a Zone event that the reactive contract on
 /// Reactive Network listens to. The reactive contract answers with callbacks that close the
 /// "plain stop" position and, when its on-chain model says so, the "AI" position.
-/// Fills are simulated at the close of the bar after the decision bar.
+/// Fills are simulated at the close of the bar after the decision bar. If the callback lands before
+/// that bar is posted, the exit waits and fills when the bar arrives (or at the last bar when the run ends).
 contract Desk is AbstractCallback {
     uint8 public constant PLAIN = 1;
     uint8 public constant AI = 2;
@@ -31,11 +32,17 @@ contract Desk is AbstractCallback {
 
     struct BarIn { int256 close; int256 low; int256 qv; }
 
+    /// @dev A callback that arrived before the bar it fills at.
+    struct Pending { bool set; uint32 idx; int256 score; uint8 why; }
+
     address public immutable operator;
     uint256 public runCount;
     mapping(uint256 => Run) public runs;
     mapping(uint256 => int256[]) internal closes;
     mapping(uint256 => int256[]) internal lows;
+    mapping(uint256 => mapping(uint8 => Pending)) public pending;
+    /// @dev bit 1 = plain callback received, bit 2 = AI callback received.
+    mapping(uint256 => uint8) public called;
 
     int256 internal constant NS = 360; // slow EMA length, bars
     int256 internal constant NF = 12;  // fast EMA length, bars
@@ -47,6 +54,8 @@ contract Desk is AbstractCallback {
         int256 c1, int256 c6, int256 c12, int256 min12, int256 qv, int256 evS, int256 evF, int256 eaS, int256 eaF);
     event Tick(uint256 indexed runId, uint256 indexed idx, int256 close);
     event Exit(uint256 indexed runId, uint8 indexed strat, uint256 decisionIdx, uint256 fillIdx, int256 price, int256 score, uint8 why);
+    /// @notice Emitted in the callback transaction itself, so its block measures the Reactive loop latency.
+    event Callback(uint256 indexed runId, uint8 indexed strat, uint256 decisionIdx);
     event RunEnded(uint256 indexed runId, uint256 lastIdx, int256 lastClose, int256 plainPx, int256 aiPx);
 
     error OnlyOperator();
@@ -94,7 +103,8 @@ contract Desk is AbstractCallback {
             r.eaF += (ar - r.eaF) / NF;
             cs.push(c); ls.push(bars[b].low);
             uint256 idx = n; // index of this bar
-            bool open = r.plainIdx == 0 || r.aiIdx == 0;
+            _fillPending(runId, r, idx, c);
+            bool open = (called[runId] & 3) != 3;
             if (idx >= r.armIdx && c <= r.stop && open) {
                 int256 m = bars[b].low;
                 for (uint256 k = 1; k < 12; ++k) { int256 l = ls[idx - k]; if (l < m) m = l; }
@@ -115,6 +125,11 @@ contract Desk is AbstractCallback {
         if (r.t0 == 0 || r.ended) revert BadRun();
         r.ended = true;
         int256[] storage cs = closes[runId];
+        uint256 last = cs.length - 1;
+        for (uint8 s = PLAIN; s <= AI; ++s) {
+            Pending storage p = pending[runId][s];
+            if (p.set) _fill(runId, r, s, p.idx, last, cs[last], p.score, p.why);
+        }
         emit RunEnded(runId, cs.length - 1, cs[cs.length - 1], r.plainPx, r.aiPx);
     }
 
@@ -124,17 +139,30 @@ contract Desk is AbstractCallback {
         external onlyServiceProvider onlyCallbackSender(sender)
     {
         Run storage r = runs[runId];
-        if (r.t0 == 0) return;
+        if (r.t0 == 0 || (strat != PLAIN && strat != AI) || called[runId] & strat != 0) return;
+        called[runId] |= strat;
+        emit Callback(runId, strat, idx);
         int256[] storage cs = closes[runId];
-        uint256 fillIdx = idx + 1 < cs.length ? idx + 1 : cs.length - 1;
-        int256 px = cs[fillIdx];
-        if (strat == PLAIN && r.plainIdx == 0) {
-            r.plainIdx = uint32(idx); r.plainPx = px;
-        } else if (strat == AI && r.aiIdx == 0) {
-            r.aiIdx = uint32(idx); r.aiPx = px; r.aiScore = score; r.aiWhy = why;
+        if (idx + 1 < cs.length) {
+            _fill(runId, r, strat, idx, idx + 1, cs[idx + 1], score, why);
+        } else if (r.ended) {
+            _fill(runId, r, strat, idx, cs.length - 1, cs[cs.length - 1], score, why);
         } else {
-            return;
+            pending[runId][strat] = Pending({ set: true, idx: uint32(idx), score: score, why: why });
         }
+    }
+
+    function _fillPending(uint256 runId, Run storage r, uint256 idx, int256 c) internal {
+        for (uint8 s = PLAIN; s <= AI; ++s) {
+            Pending storage p = pending[runId][s];
+            if (p.set && uint256(p.idx) + 1 == idx) _fill(runId, r, s, p.idx, idx, c, p.score, p.why);
+        }
+    }
+
+    function _fill(uint256 runId, Run storage r, uint8 strat, uint256 idx, uint256 fillIdx, int256 px, int256 score, uint8 why) internal {
+        delete pending[runId][strat];
+        if (strat == PLAIN) { r.plainIdx = uint32(idx); r.plainPx = px; }
+        else { r.aiIdx = uint32(idx); r.aiPx = px; r.aiScore = score; r.aiWhy = why; }
         emit Exit(runId, strat, idx, fillIdx, px, score, why);
     }
 
