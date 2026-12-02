@@ -49,7 +49,7 @@
           <label>Day (UTC) <input type="date" id="d-date" min="2022-01-02" required></label>
           <button type="submit" class="btn" id="d-go">Find stop hits</button>
         </form>
-        <p class="count" id="day-count">Pulls that day's trades from Binance's public archive and finds every moment the price fell 2% under its last-hour high.</p>
+        <p class="count" id="day-count">Pulls that day's trades from Binance's public archive and finds every moment the price fell 2% under its last-hour high. The model learned from 2022–2024 and was tuned on 2025, so only days from 2026 on are a fair test.</p>
       </div>
       <ol class="list" id="list" aria-live="polite"></ol>
     </div>
@@ -97,6 +97,7 @@
     <p id="test-lede"></p>
     <div class="table-wrap"><table id="rules"></table></div>
     <p class="small" id="test-protocol"></p>
+    <p class="small" id="test-nov"></p>
     <h3>What this does not show</h3>
     <ul class="small limits">
       <li>On average, every rule ends up close to the plain stop. The AI does not make money on its own; it trades fewer shake-outs for some extra loss when a crash is real.</li>

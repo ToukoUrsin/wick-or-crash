@@ -65,5 +65,8 @@ res = {
     "mean_bps_vs_plain": {"ai": float(bps(ai, pl).mean()), "deeper_stop": float(bps(dp, pl).mean())},
     "ai_vs_deeper_crash_bps": float((bps(ai, pl) - bps(dp, pl))[cr].mean()) if cr.any() else None,
 }
+_d = (bps(ai, pl) - bps(dp, pl))[cr]; _rng = np.random.default_rng(11)
+_b = [_rng.choice(_d, len(_d)).mean() for _ in range(5000)]
+res["ai_vs_deeper_crash_bps_ci95"] = [float(np.percentile(_b, 2.5)), float(np.percentile(_b, 97.5))]
 json.dump(res, open(OUT, "w"), indent=1)
 print(json.dumps(res, indent=1))

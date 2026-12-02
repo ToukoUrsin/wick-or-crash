@@ -38,7 +38,8 @@ function renderNumbers(n) {
     el("b", { text: pl.shakeouts + " times" }), " and watched the price recover. This one did it ", el("b", { text: ai.shakeouts + " times" }),
     ". The cost: in the " + n.holdout_crashes + " real crashes it sold " + pctAbs(-ai.crash_bps_vs_plain) + " lower than the plain stop, which is ",
     el("b", { text: pctAbs(cmp.crash_bps_mean) + " better" }), " than the simplest fix, a stop set 1% deeper (" + ds.shakeouts + " dip sells). ",
-    el("span", { class: "src", text: "Binance spot prices, 6 coins, Jan–Oct 2026. Details below." }));
+    n.november ? " It held up in November 2026, a month nobody looked at while building it: " + n.november.shakeouts.ai + " dip sells against the plain stop's " + n.november.shakeouts.plain + ", and " + pctAbs(n.november.ai_vs_deeper_crash_bps) + " better than the deeper stop in crashes. " : " ",
+    el("span", { class: "src", text: "Binance spot prices, 6 coins, Jan–Nov 2026. Details below." }));
   $("#test-lede").textContent = "Every time one of six coins closed 2% under its highest price of the last hour, that is a stop hit. "
     + n.holdout_touches + " happened in Jan–Oct 2026. In " + n.holdout_crashes + " of them the price kept falling and broke the floor 2% lower within the hour: a crash. In the other " + n.holdout_wicks + " it did not: a wick.";
   const rows = [
@@ -66,6 +67,9 @@ function renderNumbers(n) {
     + "Each rule's setting was picked on 2025 data alone so it sells the dip about half as often as the plain stop; then all were run once on 2026. "
     + "The model learned from 2022–2024. AI vs deeper stop in crashes: " + pct(cmp.crash_bps_mean) + " (95% range " + pct(cmp.crash_bps_ci95[0]) + " to " + pct(cmp.crash_bps_ci95[1]) + "). "
     + "The volatility check sells the dip less often but loses more in crashes; no rule wins on both. The AI's results above are the exact integer math the contract runs.";
+  const nv = n.november, np_ = $("#test-nov");
+  if (nv && np_) np_.textContent = "Clean check, November 2026 (not looked at until the end; same model and settings): " + nv.touches + " stop hits, " + nv.crashes + " crashes. Sold the dip: plain stop " + nv.shakeouts.plain + ", deeper stop " + nv.shakeouts.deeper_stop + ", Wick or Crash " + nv.shakeouts.ai
+    + ". In crashes vs the plain stop: deeper stop " + pct(nv.crash_bps_vs_plain.deeper_stop) + ", Wick or Crash " + pct(nv.crash_bps_vs_plain.ai) + " (" + pct(nv.ai_vs_deeper_crash_bps) + " vs deeper stop, 95% range " + pct(nv.ai_vs_deeper_crash_bps_ci95[0]) + " to " + pct(nv.ai_vs_deeper_crash_bps_ci95[1]) + ").";
 }
 
 function renderAddr(dep) {
@@ -285,7 +289,7 @@ function renderRun(r) {
 async function loadDay(sym, date, show = true) {
   const r = await api("/api/day?sym=" + sym + "&date=" + date);
   S.day = r;
-  if (show) renderList(r.touches.slice().reverse(), $("#day-count"), r.touches.length ? r.touches.length + " stop hit" + (r.touches.length > 1 ? "s" : "") + " on " + date + " (UTC)." : "No stop hits that day: the price never fell 2% under its last-hour high. Try a busier day.");
+  if (show) renderList(r.touches.slice().reverse(), $("#day-count"), r.touches.length ? r.touches.length + " stop hit" + (r.touches.length > 1 ? "s" : "") + " on " + date + " (UTC)." + (date < "2026-01-01" ? " This day is from before 2026, when the model was being built, so it is not a fair test." : "") : "No stop hits that day: the price never fell 2% under its last-hour high. Try a busier day.");
   return r;
 }
 function setTab(which) {

@@ -23,7 +23,7 @@ Every rule's setting was picked on 2025 data alone so it sells the dip about hal
 
 All numbers come from one file, [app/data/numbers.json](app/data/numbers.json), produced by [research/evaluate.py](research/evaluate.py) with the exact integer math the contract runs.
 
-**Out-of-sample check, November 2026** (a month nobody looked at while building this; same model, same settings): see [app/data/numbers-november.json](app/data/numbers-november.json).
+**Clean check, November 2026** (a month nobody looked at until the end; same model, same settings; code path of the app's "Any day" feature): 235 stop hits, 52 crashes. Sold the dip: plain stop 116, deeper stop 64, **Wick or Crash 51**. In crashes vs the plain stop: deeper stop −0.85%, **Wick or Crash −0.70%**, so 0.14% better than the deeper stop (95% range 0.09% to 0.20%). It is in `november` inside numbers.json.
 
 ### Reproduce
 
@@ -35,8 +35,8 @@ python research/build_dataset.py && python research/features.py
 python research/train.py data/model 12 4
 python research/export_model.py   # Model.sol + parity fixtures from data/model/model.json
 # 3. the numbers (threshold and every baseline setting picked on 2025, scored on 2026)
+python research/november.py data/model/numbers-november.json   # clean check, merged into numbers.json next
 MODEL=app/data/model.json python research/evaluate.py app/data/numbers.json
-python research/november.py app/data/numbers-november.json
 # 4. contracts: full loop test + 200 real rows where Solidity equals the Python twin bit for bit
 cd contracts && forge test
 ```
@@ -66,7 +66,8 @@ Callbacks land on Base Sepolia in a few seconds; a full one-hour replay (721 bar
 
 - Six large coins, one stop distance (2% under the last hour's high), one floor (2% lower), one horizon (60 minutes).
 - Bars are replayed by an operator wallet, not read from a live price feed. A production version would subscribe to a DEX or oracle event on mainnet instead of `Zone`.
-- The 2026 Jan–Oct hold-out was looked at while choosing between three model variants (the shipped one was chosen on 2025). November 2026 is the clean check.
+- The 2026 Jan–Oct hold-out was looked at while comparing three model variants (the shipped one was the best on 2025 validation). November 2026 is the clean check, and it is small (235 stop hits).
+- "Any day" lets you pick days from 2022–2025 too; those were used to build the model, so only 2026 days are a fair test (the page says so).
 - The public site limits on-chain runs (4 per visitor per hour, 60 per day) to stay within testnet funds; recorded runs stay viewable.
 
 ## Run it locally

@@ -138,5 +138,7 @@ out = {
     "model": {"inputs": 10, "hidden": m.H, "params": 10 * m.H + m.H + m.H + 1, "threshold_x1e6": chosen["ai"]},
     "commit": commit,
 }
+nov = D / "numbers-november.json"
+if nov.exists(): out["november"] = json.load(open(nov))
 json.dump(out, open(OUT, "w"), indent=1)
 print(json.dumps({k: out[k] for k in ["holdout_touches", "holdout_crashes", "settings", "holdout", "ai_vs_deeper_stop", "ai_mean_bps_vs_plain_ci95"]}, indent=1))
