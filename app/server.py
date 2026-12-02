@@ -65,7 +65,7 @@ def _touch_payload(tid):
 
 async def api_meta(req):
     g = gallery()
-    return JSONResponse({"numbers": NUMBERS, "deployments": DEP, "symbols": SYMS,
+    return JSONResponse({"numbers": NUMBERS, "deployments": DEP, "symbols": SYMS, "drops": RP.DROPS,
                          "gallery": [summary(m) for m in g["meta"]],
                          "runs": [run_public(r, brief=True) for r in list(RUNS.values())[-30:]]})
 
@@ -96,7 +96,7 @@ async def api_day(req):
         cols = [np.concatenate([p[i] for p in parts]) for i in range(6)]
         T, C, Hh, L, Q = RP.bars_from_seconds(*cols)
         start = dt.datetime.combine(day, dt.time(), tzinfo=dt.timezone.utc).timestamp()
-        found, (evS, evF, eaS, eaF) = RP.touches_for_day(T, C, Hh, L, Q, start, start + 86400)
+        found, (evS, evF, eaS, eaF) = RP.touches_for_day(T, C, Hh, L, Q, start, start + 86400, RP.DROPS[sym])
         touches = []
         for n, f in enumerate(found):
             i = f["i"]

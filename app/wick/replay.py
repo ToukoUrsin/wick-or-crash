@@ -9,6 +9,8 @@ NS, NF = 360, 12  # EMA lengths in bars
 HI_WIN = 720      # 60 min high
 PRE, H, W = 360, 720, 12
 DROP = 0.02
+# Stop distance under the 60 min high, per coin, scaled to how much each coin moves (same as research/build_dataset.py --drop).
+DROPS = {"BTCUSDT": 0.015, "ETHUSDT": 0.02, "BNBUSDT": 0.025, "SOLUSDT": 0.03, "XRPUSDT": 0.03, "DOGEUSDT": 0.03}
 
 def td(a, b):
     q = abs(a) // abs(b)
@@ -99,15 +101,15 @@ def ema(x, n):
         e = e + a * (v - e); out[i] = e
     return out
 
-def touches_for_day(T, C, Hh, L, Q, day_start, day_end):
-    """Episodes like the training data: first close at/below 98% of the prior 60 min high, one per hour."""
+def touches_for_day(T, C, Hh, L, Q, day_start, day_end, drop=DROP):
+    """Episodes like the training data: first close at/below (1 - drop) of the prior 60 min high, one per hour."""
     r = np.abs(np.diff(np.log(C), prepend=np.log(C[0])))
     evS, evF, eaS, eaF = ema(Q, NS), ema(Q, NF), ema(r, NS), ema(r, NF)
     hi = np.full(len(C), np.nan)
     from numpy.lib.stride_tricks import sliding_window_view
     if len(Hh) > HI_WIN:
         hi[HI_WIN:] = sliding_window_view(Hh, HI_WIN).max(1)[:-1]
-    stop = hi * (1 - DROP)
+    stop = hi * (1 - drop)
     out, i = [], max(HI_WIN, PRE)
     while i < len(C) - 1:
         if T[i] >= day_end: break

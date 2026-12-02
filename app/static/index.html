@@ -49,7 +49,7 @@
           <label>Day (UTC) <input type="date" id="d-date" min="2022-01-02" required></label>
           <button type="submit" class="btn" id="d-go">Find stop hits</button>
         </form>
-        <p class="count" id="day-count">Pulls that day's trades from Binance's public archive and finds every moment the price fell 2% under its last-hour high. The model learned from 2022–2024 and was tuned on 2025, so only days from 2026 on are a fair test.</p>
+        <p class="count" id="day-count">Pulls that day's trades from Binance's public archive and finds every moment the price fell to its stop (1.5–3% under its last-hour high, by coin). The model learned from 2022–2024 and was tuned on 2025, so only days from 2026 on are a fair test.</p>
       </div>
       <ol class="list" id="list" aria-live="polite"></ol>
     </div>
@@ -84,7 +84,7 @@
         <g class="node"><rect x="1" y="209" width="318" height="26" rx="4"/><text x="16" y="227" class="t2">Desk.exit() fills at the next bar's close</text></g>
       </svg>
       <div class="how-text">
-        <p><strong>The stop.</strong> Your stop sits 2% under the highest price of the last hour. A plain stop sells the moment the price closes there. Often that is a wick: the price snaps back and you sold the bottom.</p>
+        <p><strong>The stop.</strong> Your stop sits under the highest price of the last hour: 1.5% for Bitcoin, 2% for Ether, 2.5% for BNB, 3% for Solana, XRP and Dogecoin, wider for coins that move more. A plain stop sells the moment the price closes there. Often that is a wick: the price snaps back and you sold the bottom.</p>
         <p><strong>The judge.</strong> From the first touch, every 5-second bar under the stop goes to a reactive contract on Reactive Network. It works out ten numbers (how deep, how fast, how loud the volume, how wild the last minute was) and runs them through a small neural network written into the contract. Above its line, it sells. A floor 2% under the stop always sells.</p>
         <p><strong>The proof it's on-chain.</strong> The page shows each score the contract emitted, with links. The same integer math runs in the browser preview, and the two match bar for bar.</p>
         <dl class="addr" id="addr"></dl>

@@ -6,6 +6,8 @@ const COIN = { BTCUSDT: "Bitcoin", ETHUSDT: "Ether", SOLUSDT: "Solana", BNBUSDT:
 const W = 12, H = 720;
 const S = { meta: null, list: [], cur: null, touch: null, run: null, poll: null, day: null, busy: false };
 
+const dropTxt = (sym) => S.meta && S.meta.drops ? (S.meta.drops[sym] * 100).toLocaleString("en-US", { maximumFractionDigits: 1 }) + "%" : "";
+const DROPS_TXT = "1.5% for Bitcoin, 2% for Ether, 2.5% for BNB, 3% for Solana, XRP and Dogecoin";
 const pct = (bps, d = 2) => (bps >= 0 ? "+" : "−") + Math.abs(bps / 100).toFixed(d) + "%";
 const pctAbs = (bps, d = 2) => Math.abs(bps / 100).toFixed(d) + "%";
 const money = (x) => { const d = x >= 1000 ? 2 : x >= 10 ? 3 : x >= 1 ? 4 : 5; return "$" + x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }); };
@@ -24,7 +26,7 @@ async function api(path, opts) {
 }
 
 function story(m) {
-  if (m.ai_k == null) return m.crash ? "AI held through a crash" : (m.plain_shakeout ? "Plain stop sold the dip, AI held" : "AI held, price kept falling");
+  if (m.ai_k == null) return m.crash ? "AI held through a crash" : (m.plain_shakeout ? "Plain stop sold the dip, AI held" : "AI held; price drifted lower, floor held");
   if (m.ai_why === "floor") return m.ai_k === m.plain_k ? "Opened under the floor: both sold at once" : "AI held to the floor, then sold";
   return "AI sold " + mmss(m.ai_k + 1) + " in";
 }
@@ -40,7 +42,7 @@ function renderNumbers(n) {
     el("b", { text: pctAbs(cmp.crash_bps_mean) + " better" }), " than the simple fix, a stop 1% deeper (which sold the dip " + ds.shakeouts + " times). ",
     nv ? "November 2026, checked last: " : "", nv ? el("b", { text: nv.shakeouts.ai + " dip sells vs " + nv.shakeouts.plain }) : "", nv ? ". " : "",
     el("span", { class: "src", text: "Binance spot prices, 6 coins. Details below." }));
-  $("#test-lede").textContent = "Every time one of six coins closed 2% under its highest price of the last hour, that is a stop hit. "
+  $("#test-lede").textContent = "Each coin's stop sits a set distance under its highest price of the last hour, wider for coins that move more (" + DROPS_TXT + "). Every close at or under it is a stop hit. "
     + n.holdout_touches + " happened in Jan–Oct 2026. In " + n.holdout_crashes + " of them the price kept falling and broke the floor 2% lower within the hour: a crash. In the other " + n.holdout_wicks + " it did not: a wick.";
   const rows = [
     ["plain", "Plain stop", "sells at the first close under the stop"],
@@ -209,7 +211,7 @@ async function select(id, push) {
   if (String(S.cur) !== String(id)) return;
   S.touch = p;
   $("#p-title").textContent = COIN[p.sym] + ", " + when(p.t);
-  $("#p-sub").textContent = "Stop " + money(p.stop) + " (2% under the last hour's high). Floor " + money(p.floor) + ".";
+  $("#p-sub").textContent = "Stop " + money(p.stop) + " (" + dropTxt(p.sym) + " under the last hour's high). Floor " + money(p.floor) + " (2% lower).";
   const v = $("#p-verdict"); v.className = "verdict " + (p.crash ? "crash" : "wick"); v.textContent = p.crash ? "Crash" : "Wick";
   drawChart(p); renderResults(p);
   $("#steps").hidden = true; $("#steps").innerHTML = "";
@@ -225,7 +227,7 @@ function clearPanel() {
   $("#chart").innerHTML = ""; $("#risk").innerHTML = ""; $("#results").innerHTML = ""; $("#p-verdict").textContent = ""; $("#p-verdict").className = "verdict";
   $("#steps").hidden = true; $("#steps").innerHTML = ""; $("#run-btn").disabled = true; $("#run-note").innerHTML = "";
 }
-function showErr(msg) { $("#p-title").textContent = "Could not load that one"; $("#p-sub").textContent = msg; $("#chart").innerHTML = ""; $("#risk").innerHTML = ""; $("#results").innerHTML = ""; $("#p-verdict").textContent = ""; $("#p-verdict").className = "verdict"; }
+function showErr(msg) { $("#run-btn").disabled = true; S.touch = null; $("#p-title").textContent = "Could not load that one"; $("#p-sub").textContent = msg; $("#chart").innerHTML = ""; $("#risk").innerHTML = ""; $("#results").innerHTML = ""; $("#p-verdict").textContent = ""; $("#p-verdict").className = "verdict"; }
 
 // ---------- on-chain run ----------
 function stopPoll() { if (S.poll) clearTimeout(S.poll); S.poll = null; }
@@ -314,7 +316,7 @@ async function loadDay(sym, date, show = true) {
   const r = await api("/api/day?sym=" + sym + "&date=" + date);
   S.day = r;
   if (show && !r.touches.length) clearPanel();
-  if (show) renderList(r.touches.slice().reverse(), $("#day-count"), r.touches.length ? r.touches.length + " stop hit" + (r.touches.length > 1 ? "s" : "") + " on " + date + " (UTC)." + (date < "2026-01-01" ? " This day is from before 2026, when the model was being built, so it is not a fair test." : "") : "No stop hits that day: the price never fell 2% under its last-hour high. Try a busier day.");
+  if (show) renderList(r.touches.slice().reverse(), $("#day-count"), r.touches.length ? r.touches.length + " stop hit" + (r.touches.length > 1 ? "s" : "") + " on " + date + " (UTC)." + (date < "2026-01-01" ? " This day is from before 2026, when the model was being built, so it is not a fair test." : "") : "No stop hits that day: the price never fell " + dropTxt(sym) + " under its last-hour high. Try a busier day.");
   return r;
 }
 function setTab(which) {

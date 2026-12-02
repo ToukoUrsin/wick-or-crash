@@ -35,7 +35,7 @@ for sym in SYMS:
     T, C, Hh, L, Q = RP.bars_from_seconds(*cols)
     s0 = dt.datetime.combine(START, dt.time(), tzinfo=dt.timezone.utc).timestamp()
     s1 = dt.datetime.combine(END, dt.time(), tzinfo=dt.timezone.utc).timestamp()
-    found, (evS, evF, eaS, eaF) = RP.touches_for_day(T, C, Hh, L, Q, s0, s1)
+    found, (evS, evF, eaS, eaF) = RP.touches_for_day(T, C, Hh, L, Q, s0, s1, RP.DROPS[sym])
     for f in found:
         if not f["complete"]: continue
         i = f["i"]; sl = slice(i - RP.W, i + RP.H + 1)

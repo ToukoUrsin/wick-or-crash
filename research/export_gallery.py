@@ -4,6 +4,7 @@ import json, sys, numpy as np, pandas as pd
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from wick.twin import IntModel, features
+from wick.replay import DROPS
 
 D = Path("data/model"); OUT = Path("app/data"); OUT.mkdir(parents=True, exist_ok=True)
 m = IntModel(D / "model.json")
@@ -46,7 +47,7 @@ for n, e in eps.iterrows():
     fill = lambda k: float(c[PRE + H]) if k is None else float(c[PRE + k + 1])
     plain_px, ai_px, end_px = fill(plain_k), fill(ai_k), float(c[PRE + H])
     crash = bool((c[PRE:PRE + H] <= stop * 0.98).any())
-    meta.append(dict(id=n, sym=s, t=int(e.t_touch), stop=float(stop), floor=float(stop * 0.98), hi=float(stop / 0.98),
+    meta.append(dict(id=n, sym=s, t=int(e.t_touch), stop=float(stop), floor=float(stop * 0.98), hi=float(stop / (1 - DROPS[s])),
                      crash=crash, plain_k=plain_k, ai_k=ai_k, ai_why=ai_why, plain_px=plain_px, ai_px=ai_px, end_px=end_px,
                      ai_vs_plain_bps=float(np.log(ai_px / plain_px) * 1e4), plain_shakeout=bool(end_px > plain_px),
                      ai_shakeout=bool(ai_k is not None and end_px > ai_px), scores=scores[:400]))
