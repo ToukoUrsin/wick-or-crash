@@ -1,0 +1,7 @@
+data/
+node_modules/
+out/
+cache/
+.env
+*.local.*
+broadcast/

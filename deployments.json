@@ -1,0 +1,16 @@
+{
+ "baseSepolia": {
+  "chainId": 84532,
+  "Desk": "0xC328cCc34D9cB6Bb3Dc42589eC257912F543927d",
+  "deployTx": "0x132d265285bec5cb3704e2baf23aea5a5be332f0bc17ea801c60fb64bb3b0acf",
+  "callbackProxy": "0x476F44b11F5C942c58f4c8E3d0300E5710743585"
+ },
+ "lasna": {
+  "chainId": 5318007,
+  "WickOrCrash": "0xeAd6e5b98FDD4c0DBcb060d1273F3bd51bB7aba3",
+  "deployTx": "0x1ef453975bc215e35c93c0145dc4b9a57a4e810b9bd72ff126906eb4ff39f24c",
+  "system": "0x8888888888888888888888888888888888888888"
+ },
+ "model": "v1",
+ "deployedAt": "2026-12-02T01:13:19.434Z"
+}
