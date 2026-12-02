@@ -95,7 +95,8 @@ class Chain:
     async def scout_logs(self, address, topic0, topic1, topic2=None):
         """Base Sepolia logs over all blocks through Blockscout (the public RPC caps ranges at a few hundred blocks)."""
         q = {"module": "logs", "action": "getLogs", "fromBlock": 0, "toBlock": "latest", "address": address,
-             "topic0": topic0, "topic1": topic1, "topic0_1_opr": "and"}
+             "topic0": topic0}
+        if topic1: q.update(topic1=topic1, topic0_1_opr="and")
         if topic2: q.update(topic2=topic2, topic0_2_opr="and", topic1_2_opr="and")
         async with httpx.AsyncClient(timeout=20) as c:
             r = await c.get(BLOCKSCOUT, params=q)

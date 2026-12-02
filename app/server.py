@@ -153,12 +153,15 @@ async def api_run_post(req):
     while hits and now - hits[0] > 3600: hits.popleft()
     if len(hits) >= MAX_PER_IP_HOUR: return JSONResponse({"error": f"That is {MAX_PER_IP_HOUR} on-chain runs from your network this hour. Try again within the hour."}, 429)
     today = dt.date.today().isoformat()
-    if DAY["date"] != today: DAY.update(date=today, n=0)
+    if DAY["date"] != today: DAY.update(date=today, n=await runs_today_on_chain())
     if DAY["n"] >= MAX_PER_DAY: return JSONResponse({"error": "Today's testnet budget is used up. Try again tomorrow (UTC)."}, 429)
     if len(QUEUE) >= 5: return JSONResponse({"error": "Five runs are already waiting. Try again in a few minutes."}, 429)
     bal = await chain.balances()
     if bal.get("reactive_react", 0) < 1.0 or bal.get("operator_eth", 0) < 0.005:
         return JSONResponse({"error": "The testnet wallets are low, so new runs are paused.", "balances": bal}, 503)
+    n_judged, cost = run_cost(p)
+    if bal.get("reactive_react", 0) - cost < REACT_RESERVE:
+        return JSONResponse({"error": f"This replay judges about {n_judged} bars and would use about {cost:.1f} test REACT; the demo keeps a reserve for other visitors. Pick another stop hit, or open a recorded run.", "balances": bal}, 503)
     hits.append(now); DAY["n"] += 1
     rid = uuid.uuid4().hex[:10]
     RUNS[rid] = r = dict(id=rid, touch=p["id"], sym=p["sym"], t=p["t"], state="queued", created=now, pushes=[], decisions=[], requests=[], exits=[],
@@ -172,6 +175,23 @@ async def api_status(req):
     return JSONResponse({"balances": await chain.balances(), "busy": BUSY["run"], "queue": len(QUEUE), "runs_today": DAY["n"]})
 
 def i8(x): return int(round(x * 1e8))
+
+REACT_PER_BAR, REACT_RESERVE = 0.017, 15.0
+def run_cost(p):
+    """Bars the reactive contract will judge (Zone events), and the test REACT that costs (measured ~0.016 per react())."""
+    W = RP.W; c = p["close"][W:]
+    if p.get("ai_k") is not None: n = p["ai_k"] + 1
+    else: n = sum(1 for x in c if x <= p["stop"])
+    return n, REACT_PER_BAR * (n + 2)
+
+async def runs_today_on_chain():
+    """Runs started today (UTC), read from the Desk's RunStarted events so the daily cap survives restarts."""
+    try:
+        start = dt.datetime.combine(dt.date.today(), dt.time(), tzinfo=dt.timezone.utc).timestamp()
+        logs = await chain.scout_logs(DESK, T_RUN, None)
+        return sum(1 for l in logs if int(l["timeStamp"], 16) >= start)
+    except Exception:
+        return 0
 
 async def poll_logs(r):
     try:

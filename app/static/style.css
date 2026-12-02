@@ -153,7 +153,7 @@ tr:last-child td{border-bottom:0}
 }
 @media (max-width:520px){
   .wrap{padding:0 16px}
-  .mast-nav a:not(#repo-link){display:none}
+  .mast-nav{gap:12px;font-size:13px}
   .intro{padding-top:30px}
   .plate{padding:16px 14px 14px;border-radius:6px;margin:0 -6px}
   .chart{height:240px}

@@ -25,7 +25,7 @@ async function api(path, opts) {
 
 function story(m) {
   if (m.ai_k == null) return m.crash ? "AI held through a crash" : (m.plain_shakeout ? "Plain stop sold the dip, AI held" : "AI held, price kept falling");
-  if (m.ai_why === "floor") return "AI held to the floor, then sold";
+  if (m.ai_why === "floor") return m.ai_k === m.plain_k ? "Opened under the floor: both sold at once" : "AI held to the floor, then sold";
   return "AI sold " + mmss(m.ai_k + 1) + " in";
 }
 
@@ -155,7 +155,7 @@ function drawRisk(p, X, Wd, mr, thr) {
   // One cell per bar the contract judged, in order from the first touch. Height and colour = crash risk.
   const box = $("#risk"); box.innerHTML = "";
   const sc = p.scores || [];
-  if (!sc.length) { box.append(el("p", { class: "risk-cap", text: "The price never closed under the stop here, so the contract had nothing to judge." })); return; }
+  if (!sc.length) { box.append(el("p", { class: "risk-cap", text: p.plain_k != null ? "The first bar under the stop was already under the floor, so both stops sold at once and the model had nothing to decide." : "The price never closed under the stop here, so the contract had nothing to judge." })); return; }
   const Ht = 40, top = 2, bot = Ht - 2;
   const lo = thr - 3000000, hi = thr + 1500000;
   const Y = (s) => bot - (Math.min(hi, Math.max(lo, s)) - lo) / (hi - lo) * (bot - top - 4) - 4;
@@ -219,6 +219,12 @@ async function select(id, push) {
   $("#run-note").append("Sends these real bars to a contract on Base Sepolia. The Reactive Network contract judges each one and sells through a callback. Takes 20 seconds to 3 minutes. Test networks; fills are simulated at the replayed price.");
   if (rec) { const a = el("a", { href: "#" }, "See the recorded run"); a.addEventListener("click", (e) => { e.preventDefault(); watch(rec.id); }); $("#run-note").append(" ", a, "."); }
 }
+function clearPanel() {
+  stopPoll(); S.cur = null; S.touch = null; S.run = null;
+  $("#p-title").textContent = "No stop hit picked"; $("#p-sub").textContent = "Pick a day with stop hits, or one from the 2026 test set.";
+  $("#chart").innerHTML = ""; $("#risk").innerHTML = ""; $("#results").innerHTML = ""; $("#p-verdict").textContent = ""; $("#p-verdict").className = "verdict";
+  $("#steps").hidden = true; $("#steps").innerHTML = ""; $("#run-btn").disabled = true; $("#run-note").innerHTML = "";
+}
 function showErr(msg) { $("#p-title").textContent = "Could not load that one"; $("#p-sub").textContent = msg; $("#chart").innerHTML = ""; $("#risk").innerHTML = ""; $("#results").innerHTML = ""; $("#p-verdict").textContent = ""; $("#p-verdict").className = "verdict"; }
 
 // ---------- on-chain run ----------
@@ -271,18 +277,19 @@ function renderRun(r) {
   st.append(step(posted >= n ? "ok" : (r.state === "replaying" ? "on" : ""), "Post the real 5-second bars: " + posted + " of " + n,
     pushes.length ? txLine(BASESCAN, pushes[pushes.length - 1].tx, "latest") : null));
   const dec = r.decisions || [];
+  const ex = r.exits || [], rq = r.requests || [];
   const exp = new Map((p.scores || []).map(([k, s]) => [k, s]));
   const match = dec.filter((d) => exp.get(d.k) === d.score).length;
-  const decTxt = dec.length ? "The reactive contract judged " + dec.length + " bar" + (dec.length > 1 ? "s" : "") + " under the stop. " + match + " of " + dec.length + " scores equal this page's preview."
+  const floorGap = !dec.length && rq.length && r.state === "done";
+  const decTxt = floorGap ? "The first bar under the stop was already under the floor, so react() sold both without scoring" : dec.length ? "The reactive contract judged " + dec.length + " bar" + (dec.length > 1 ? "s" : "") + " under the stop. " + match + " of " + dec.length + " scores equal this page's preview."
     : "The reactive contract judges every bar under the stop";
-  st.append(step(dec.length ? "ok" : (posted ? "on" : ""), decTxt, dec.length ? txLine(REACTSCAN, dec[dec.length - 1].tx, "latest score") : null));
-  const ex = r.exits || [], rq = r.requests || [];
+  st.append(step(dec.length || floorGap ? "ok" : (posted ? "on" : ""), decTxt, dec.length ? txLine(REACTSCAN, dec[dec.length - 1].tx, "latest score") : null));
   const e1 = ex.find((e) => e.strat === 1), e2 = ex.find((e) => e.strat === 2);
   const q1 = rq.find((e) => e.strat === 1), q2 = rq.find((e) => e.strat === 2);
   const cbs = r.callbacks || [], lat = r.latency || {};
   const c1 = cbs.find((c) => c.strat === 1), c2 = cbs.find((c) => c.strat === 2);
   const fk = (e) => mmss(e.fill_idx - W);
-  const latTxt = (s) => lat[s] ? el("div", { class: "lat" }, "Landed " + (lat[s].seconds <= 1 ? "about 1 s" : lat[s].seconds + " s") + " after the bar that set it off (" + (lat[s].callback_block - lat[s].origin_block) + " Base blocks).") : null;
+  const latTxt = (s) => lat[s] ? el("div", { class: "lat" }, "Landed " + (lat[s].callback_block - lat[s].origin_block) + " Base blocks (about " + ((lat[s].callback_block - lat[s].origin_block) * 0.2).toFixed(1) + " s) after the bar that set it off.") : null;
   const filled = (c, e) => e && (!c || e.tx !== c.tx) ? txLine(BASESCAN, e.tx, "filled at the next bar") : null;
   st.append(step(e1 ? "ok" : (q1 ? "on" : ""), e1 ? "Plain stop sold at " + money(e1.price) + " (" + fk(e1) + " in), through a Reactive callback" : "Plain stop: sells at the first close under the stop",
     q1 ? txLine(REACTSCAN, q1.tx, "asked") : null, c1 ? txLine(BASESCAN, c1.tx, "callback") : (e1 ? txLine(BASESCAN, e1.tx, "sold") : null), filled(c1, e1), latTxt("1")));
@@ -306,6 +313,7 @@ function renderRun(r) {
 async function loadDay(sym, date, show = true) {
   const r = await api("/api/day?sym=" + sym + "&date=" + date);
   S.day = r;
+  if (show && !r.touches.length) clearPanel();
   if (show) renderList(r.touches.slice().reverse(), $("#day-count"), r.touches.length ? r.touches.length + " stop hit" + (r.touches.length > 1 ? "s" : "") + " on " + date + " (UTC)." + (date < "2026-01-01" ? " This day is from before 2026, when the model was being built, so it is not a fair test." : "") : "No stop hits that day: the price never fell 2% under its last-hour high. Try a busier day.");
   return r;
 }
@@ -330,7 +338,7 @@ async function boot() {
   $("#day-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const date = $("#d-date").value, sym = $("#d-sym").value, b = $("#d-go");
-    if (!date) { $("#day-count").textContent = "Pick a day first."; return; }
+    if (!date) { $("#day-count").textContent = "Pick a day first."; $("#list").innerHTML = ""; clearPanel(); return; }
     if (date > $("#d-date").max || date < $("#d-date").min) { $("#day-count").textContent = "Pick a day between 2 Jan 2022 and yesterday."; return; }
     if (b.disabled) return;
     b.disabled = true; b.textContent = "Fetching prices…"; $("#day-count").textContent = "Downloading three days of 1-second Binance price bars and replaying them. Usually 5–30 seconds.";
@@ -344,7 +352,7 @@ async function boot() {
   let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (S.touch) { drawChart(S.touch); if (S.run) renderRun(S.run); } }, 120); });
   refreshSet();
   const qs = new URLSearchParams(location.search), q = qs.get("t"), run = qs.get("run");
-  const first = q || (S.meta.gallery.find((m) => m.id === 471) ? 471 : S.meta.gallery[0].id);
+  const first = q || S.meta.gallery[0].id;
   if (!run) history.replaceState({ t: String(first) }, "", "?t=" + encodeURIComponent(first));
   await openTouch(first);
   if (run) watch(run);
