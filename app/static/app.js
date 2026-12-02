@@ -216,7 +216,7 @@ async function select(id, push) {
   const rb = $("#run-btn"); rb.disabled = p.plain_k == null; rb.textContent = "Replay it on-chain";
   const rec = (S.meta.runs || []).filter((r) => String(r.touch) === String(id) && r.state === "done").pop();
   $("#run-note").innerHTML = "";
-  $("#run-note").append("Sends these real bars to a contract on Base Sepolia. The Reactive Network contract judges each one and sells through a callback. Takes 1–3 minutes. Test networks; fills are simulated at the replayed price.");
+  $("#run-note").append("Sends these real bars to a contract on Base Sepolia. The Reactive Network contract judges each one and sells through a callback. Takes 20 seconds to 3 minutes. Test networks; fills are simulated at the replayed price.");
   if (rec) { const a = el("a", { href: "#" }, "See the recorded run"); a.addEventListener("click", (e) => { e.preventDefault(); watch(rec.id); }); $("#run-note").append(" ", a, "."); }
 }
 function showErr(msg) { $("#p-title").textContent = "Could not load that one"; $("#p-sub").textContent = msg; $("#chart").innerHTML = ""; $("#risk").innerHTML = ""; $("#results").innerHTML = ""; $("#p-verdict").textContent = ""; $("#p-verdict").className = "verdict"; }
@@ -260,7 +260,7 @@ async function watch(rid, fresh) {
   tick();
 }
 function renderRun(r) {
-  const p = S.touch, st = $("#steps"); st.hidden = false; st.innerHTML = "";
+  const p = S.touch, st = $("#steps"); st.hidden = false; st.innerHTML = ""; st.dataset.state = r.state;
   const n = p.close.length - W, posted = r.bars_posted || 0;
   const nl = document.getElementById("nowline");
   if (r.recorded) st.append(step("ok", "Recorded run from " + new Date(r.created * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC. Every link below is the real transaction."));
